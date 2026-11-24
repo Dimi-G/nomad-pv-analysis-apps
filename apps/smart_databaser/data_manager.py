@@ -29,6 +29,7 @@ from hysprint_utils.api_calls import (
     get_processing_steps,
     upload_raw_file_and_wait,
 )
+from hysprint_utils.config import ID_PREFIX
 from hysprint_utils.process_specs import (
     ATMOSPHERIC_CONFIG_KEY,  # noqa: F401 (re-exported for gui_components)
     ATMOSPHERIC_FIELDS,
@@ -1897,7 +1898,7 @@ def compute_nomad_id(state: ExperimentState, sample_number: int, child_index: in
     if subbatch is not None:
         parts.append(subbatch)
     parts.append(str(sample_number))
-    nomad_id = "HZB_" + "_".join(parts)
+    nomad_id = ID_PREFIX + "_".join(parts)
     if child_index is not None:
         nomad_id += f"_C-{child_index}"
     return nomad_id

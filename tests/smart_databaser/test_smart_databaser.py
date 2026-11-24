@@ -2967,6 +2967,19 @@ def test_compute_nomad_id_basic_with_subbatch(fresh_state):
     assert compute_nomad_id(fresh_state, sample_number=3, child_index=2) == "HZB_CsFA_2028_1_3_C-2"
 
 
+def test_compute_nomad_id_uses_the_oasis_id_prefix(fresh_state, monkeypatch):
+    import data_manager
+
+    monkeypatch.setattr(data_manager, "ID_PREFIX", "PERS_")
+    fresh_state.experiment_info_fields["Project_Name"] = ProcessFieldSpec(
+        key="Project_Name", value="TNO"
+    )
+    fresh_state.experiment_info_fields["Batch"] = ProcessFieldSpec(key="Batch", value="7")
+    fresh_state.add_sample(variation_group_index=0, sample_number=1)
+
+    assert compute_nomad_id(fresh_state, sample_number=1, child_index=None) == "PERS_TNO_7_1_1"
+
+
 def test_compute_nomad_id_omits_empty_subbatch(fresh_state):
     fresh_state.experiment_info_fields["Project_Name"] = ProcessFieldSpec(
         key="Project_Name", value="CsFA"

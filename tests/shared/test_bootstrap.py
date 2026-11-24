@@ -482,3 +482,42 @@ def test_unspecified_host_keeps_hzb_se_and_its_proxy(bs, client_env, host):
     assert "HYSPRINT_URL_BASE" not in bs.os.environ
     assert "HYSPRINT_API_ENDPOINT" not in bs.os.environ
     assert bs.os.environ["HTTPS_PROXY"] == bs.HZB_SE_PROXY
+
+
+# =============================================================================
+# PERSEUS_ settings: _apply_perseus_aliases
+# =============================================================================
+
+
+def test_perseus_settings_are_copied_to_hysprint_names(bs, monkeypatch):
+    environ = {"PERSEUS_URL_BASE": "https://perseus.example.org", "PERSEUS_ID_PREFIX": ""}
+    monkeypatch.setattr(bs.os, "environ", environ)
+    bs._apply_perseus_aliases()
+    assert environ["HYSPRINT_URL_BASE"] == "https://perseus.example.org"
+    assert environ["HYSPRINT_ID_PREFIX"] == ""
+
+
+def test_perseus_setting_overrides_hysprint_setting(bs, monkeypatch, caplog):
+    environ = {
+        "HYSPRINT_URL_BASE": "https://other.example.org",
+        "PERSEUS_URL_BASE": "https://perseus.example.org",
+        "HYSPRINT_API_ENDPOINT": "/nomad-oasis/api/v1",
+    }
+    monkeypatch.setattr(bs.os, "environ", environ)
+    with caplog.at_level(logging.INFO):
+        bs._apply_perseus_aliases()
+    assert environ["HYSPRINT_URL_BASE"] == "https://perseus.example.org"
+    assert environ["HYSPRINT_API_ENDPOINT"] == "/nomad-oasis/api/v1"
+    assert "PERSEUS_URL_BASE overrides HYSPRINT_URL_BASE" in caplog.text
+
+
+def test_perseus_url_base_stops_the_nomad_client_url_fallback(bs, monkeypatch):
+    environ = {
+        "PERSEUS_URL_BASE": "https://perseus.example.org",
+        "NOMAD_CLIENT_URL": "https://elsewhere.example.org/nomad-oasis/api",
+    }
+    monkeypatch.setattr(bs.os, "environ", environ)
+    bs._apply_perseus_aliases()
+    bs._apply_nomad_client_url()
+    assert environ["HYSPRINT_URL_BASE"] == "https://perseus.example.org"
+    assert "HYSPRINT_API_ENDPOINT" not in environ

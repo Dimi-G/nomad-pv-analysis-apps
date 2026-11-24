@@ -12,10 +12,11 @@ from hysprint_utils.auth_manager import AuthenticationManager
 from hysprint_utils.process_specs import build_field_paths, build_field_value_multipliers
 
 try:
-    from hysprint_utils.config import API_ENDPOINT, URL_BASE
+    from hysprint_utils.config import API_ENDPOINT, ID_PREFIX, URL_BASE
 except ImportError:
     URL_BASE = "https://nomad-hzb-se.helmholtz-berlin.de"
     API_ENDPOINT = "/nomad-oasis/api/v1"
+    ID_PREFIX = "HZB_"
     logging.getLogger(__name__).warning(
         "hysprint_utils.config not found; using hardcoded URL fallback"
     )
@@ -33,13 +34,11 @@ INFO_FIELD_PATHS = {
 }
 INFO_MULTIPLIERS = build_field_value_multipliers().get("Experiment Info", {})
 
-# The sheet's Nomad ID formula builds HZB_<Project_Name>_<Batch>_<Subbatch>_C-<Sample>
+# The sheet's Nomad ID formula builds <ID_PREFIX><Project_Name>_<Batch>_<Subbatch>_C-<Sample>
 # (sheet_experiment.py); this reads a lab_id back into those columns. Batch, Subbatch and
 # Sample are taken without underscores from the right and the project gets the rest, so the
 # parts always rebuild exactly the same lab_id, also for a project name with underscores.
-_LAB_ID_RE = re.compile(
-    r"^HZB_(?P<Project_Name>.+)_(?P<Batch>[^_]+)_(?P<Subbatch>[^_]+)_C-(?P<Sample>[^_]+)$"
-)
+_LAB_ID_PARTS = r"(?P<Project_Name>.+)_(?P<Batch>[^_]+)_(?P<Subbatch>[^_]+)_C-(?P<Sample>[^_]+)$"
 LAB_ID_COLUMNS = ("Project_Name", "Batch", "Subbatch", "Sample")
 
 
@@ -108,10 +107,11 @@ def info_fields(source: dict) -> dict:
     return values
 
 
-def parse_lab_id(lab_id: str) -> dict:
-    """{Project_Name, Batch, Subbatch, Sample} of a lab_id made by the Nomad ID formula, or
-    {} for one that does not follow it (then those columns stay for the user)."""
-    match = _LAB_ID_RE.match(lab_id)
+def parse_lab_id(lab_id: str, prefix: str = ID_PREFIX) -> dict:
+    """{Project_Name, Batch, Subbatch, Sample} of a lab_id made by the Nomad ID formula with
+    this Oasis's ID prefix, or {} for one that does not follow it (then those columns stay
+    for the user)."""
+    match = re.match("^" + re.escape(prefix) + _LAB_ID_PARTS, lab_id)
     return match.groupdict() if match else {}
 
 

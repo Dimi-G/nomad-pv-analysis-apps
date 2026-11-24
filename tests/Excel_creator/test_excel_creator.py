@@ -364,6 +364,14 @@ def test_ink_recycling_has_one_datetime_and_operator_column(solvents):
     assert headers.count("Operator") == 1
 
 
+def test_the_nomad_id_formula_uses_the_oasis_id_prefix(monkeypatch):
+    import sheet_experiment
+
+    monkeypatch.setattr(sheet_experiment, "ID_PREFIX", "PERS_")
+    ws, _ = _sheet_values(PROCESS_SEQUENCE, is_testing=False)
+    assert str(ws["F3"].value).startswith('=IF(B3="","",CONCATENATE("PERS_"')
+
+
 def test_the_nomad_id_formula_is_written_to_every_data_row():
     ws, _ = _sheet_values(PROCESS_SEQUENCE, is_testing=False)
     for row in (3, 4, 50):

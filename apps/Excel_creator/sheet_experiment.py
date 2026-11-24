@@ -4,6 +4,7 @@ from openpyxl.styles import Alignment, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
+from hysprint_utils.config import ID_PREFIX
 from hysprint_utils.process_specs import (
     atmospheric_args,
     field_args,
@@ -594,10 +595,12 @@ def add_experiment_sheet(workbook, process_sequence, is_testing=False, samples=N
 
     # The "Nomad ID" column is filled for every data row the user can use (it used to be row 3
     # only); a row whose project column is empty stays empty.
+    # A '"' inside an Excel string literal is written twice.
+    id_prefix = ID_PREFIX.replace('"', '""')
     for row in range(3, NOMAD_ID_LAST_ROW + 1):
         ws[
             f"F{row}"
-        ].value = f'=IF(B{row}="","",CONCATENATE("HZB_",B{row},"_",C{row},"_",D{row},"_C-",E{row}))'
+        ].value = f'=IF(B{row}="","",CONCATENATE("{id_prefix}",B{row},"_",C{row},"_",D{row},"_C-",E{row}))'
 
     if samples:
         write_samples(ws, samples, info_columns, first_row=4 if is_testing else 3)

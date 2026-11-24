@@ -171,6 +171,10 @@ turns the default off.
 Every option below is optional; copy the block into `oasis_local_config.py` and un-comment what your
 Oasis needs. The table after it explains each variable.
 
+Every `HYSPRINT_<NAME>` variable can also be written `PERSEUS_<NAME>` (for example
+`PERSEUS_URL_BASE`). When both are set, the `PERSEUS_` value wins: `bootstrap.py` copies it
+over the `HYSPRINT_` one, and `hysprint_utils.config.setting()` reads it first.
+
 ```python
 # --- Which Oasis -----------------------------------------------------------------------------
 # Inside NORTH taken from NOMAD_CLIENT_URL when unset; otherwise required on any Oasis other
@@ -178,6 +182,15 @@ Oasis needs. The table after it explains each variable.
 # HYSPRINT_URL_BASE = "https://nomad-ce-ame.helmholtz-berlin.de"
 # Only if the API is not at /nomad-oasis/api/v1:
 # HYSPRINT_API_ENDPOINT = "/nomad-oasis/api/v1"
+
+# --- Which schema ----------------------------------------------------------------------------
+# The Oasis's schema plugin: "hysprint" (default, nomad_hysprint) or "tfsc_general"
+# (nomad-tfsc-general, e.g. Perseus). Picks the entry-type names in hysprint_utils.config.
+# HYSPRINT_SCHEMA = "tfsc_general"
+# Override one entry-type name (key from ENTRY_TYPES, upper case):
+# HYSPRINT_ENTRY_TYPE_JV = "TFSC_General_JVmeasurement"
+# Prefix of the sample and batch IDs the Excel files create (default "HZB_"):
+# HYSPRINT_ID_PREFIX = "PERS_"
 
 # --- Outbound proxy (only if the container has no direct route out) --------------------------
 # The HZB SE Oasis gets the HZB proxy by default; any other deployment gets none unless set here.
@@ -237,6 +250,9 @@ Oasis needs. The table after it explains each variable.
 |---|---|---|
 | `HYSPRINT_URL_BASE` | on a non-HZB Oasis, unless NORTH provides the address | Read by `shared/hysprint_utils/config.py`. No trailing slash. Inside NORTH, when neither the container nor this file sets it, `bootstrap.py` takes it from `NOMAD_CLIENT_URL` (which NOMAD sets in every NORTH tool, e.g. `https://<oasis>/nomad-oasis/api`): scheme and host become `HYSPRINT_URL_BASE`, the path plus `/v1` becomes `HYSPRINT_API_ENDPOINT` if that is unset too. An unspecified host (`0.0.0.0`, as HZB SE sets it) is ignored, so HZB SE keeps its default and proxy. Check with `echo $NOMAD_CLIENT_URL` in a NORTH terminal; set `HYSPRINT_URL_BASE` explicitly if that address is not the one the apps should call (it always wins). Outside NORTH (no `NOMAD_CLIENT_URL`) it is required on any non-HZB Oasis. |
 | `HYSPRINT_API_ENDPOINT` | only if the API is not at `/nomad-oasis/api/v1` | Identical to the HZB default on CE-AME. Set anyway so the deployment is fully described by one file. |
+| `HYSPRINT_SCHEMA` | the Oasis does not run `nomad_hysprint` | `"tfsc_general"` switches `ENTRY_TYPES` in `shared/hysprint_utils/config.py` to the `TFSC_General_*` names (batch, sample, jv, eqe, mppt). Keys tfsc has no type for (abspl, xrd, trpl, nmr, sem) keep their HySprint names; hide the apps that use them. An unknown value stops the apps with an error. |
+| `HYSPRINT_ENTRY_TYPE_<KEY>` | only to rename one entry type | Overrides one `ENTRY_TYPES` value after `HYSPRINT_SCHEMA`, e.g. `HYSPRINT_ENTRY_TYPE_JV`. |
+| `HYSPRINT_ID_PREFIX` | the Oasis's lab_ids do not start with `HZB_` | Used by the Excel_creator Nomad ID formula and NOMAD prefill, and by smart_databaser. Perseus: `"PERS_"`. |
 | `HTTP_PROXY`, `HTTPS_PROXY` | the container has no direct outbound route | Applied *before* `pip install shared/` runs, because pip fetches `hatchling` from PyPI to build it. Also picked up by `git` for the `insitu_analyser` dependency. |
 | `NO_PROXY` | whenever a proxy is set | Hosts that must be reached *without* the proxy. Defaults to `localhost,127.0.0.1` if omitted. Do not add the Oasis host unless a direct call to it actually works from the container - on CE-AME it does not, and excluding it breaks every API call with `Errno 113 No route to host`. |
 | `HYSPRINT_USAGE_LOG_DIR` | only to keep usage logs somewhere else | Folder for `notebook_usage.log` and `button_usage.log` (`hysprint_utils.usage_tracking`). Defaults to `shared/log/` in the uploaded repo, so every app in one upload writes to the same two files. Logs from older versions, kept next to `hysprint_utils`, are moved there on first use. |

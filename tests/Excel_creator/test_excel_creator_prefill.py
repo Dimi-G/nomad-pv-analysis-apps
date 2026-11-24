@@ -143,6 +143,16 @@ def test_a_formula_lab_id_is_read_back_into_its_columns(lab_id, parts):
     assert f"HZB_{project}_{batch}_{subbatch}_C-{sample}" == lab_id
 
 
+def test_a_lab_id_is_read_with_the_oasis_id_prefix():
+    assert nomad_prefill.parse_lab_id("PERS_TNO_SH_3_2_C-7", prefix="PERS_") == {
+        "Project_Name": "TNO_SH",
+        "Batch": "3",
+        "Subbatch": "2",
+        "Sample": "7",
+    }
+    assert nomad_prefill.parse_lab_id("HZB_FiNa_1_1_C-1", prefix="PERS_") == {}
+
+
 @pytest.mark.parametrize(
     "lab_id",
     [

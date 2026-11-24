@@ -18,6 +18,8 @@ nomad_secrets.py) assigning plain uppercase strings:
 Every uppercase string it defines is exported as an environment variable of
 the same name, so a new override needs no change here. Variables already
 set at the container level always win - this file never overwrites them.
+Every HYSPRINT_<NAME> setting can also be given as PERSEUS_<NAME>; the
+PERSEUS_ value is copied over the HYSPRINT_ one (_apply_perseus_aliases).
 See DEPLOYMENT.md for the recognised names and a worked example.
 
 Inside NORTH no override is needed to find the Oasis: NOMAD sets
@@ -95,6 +97,25 @@ def _apply_config_env(config: dict[str, str]) -> None:
         if key in PROXY_KEYS or key in os.environ:
             continue
         os.environ[key] = value
+
+
+PERSEUS_PREFIX = "PERSEUS_"
+HYSPRINT_PREFIX = "HYSPRINT_"
+
+
+def _apply_perseus_aliases() -> None:
+    """Copy every PERSEUS_<NAME> variable to HYSPRINT_<NAME>, overwriting it.
+
+    Lets a deployment name all its settings PERSEUS_* (container or oasis_local_config.py)
+    while the code keeps reading the HYSPRINT_* names; hysprint_utils.config.setting()
+    applies the same order to code that runs without this bootstrap. Runs after
+    _apply_config_env and before everything that reads a HYSPRINT_ variable.
+    """
+    for key in [key for key in os.environ if key.startswith(PERSEUS_PREFIX)]:
+        target = HYSPRINT_PREFIX + key[len(PERSEUS_PREFIX) :]
+        if os.environ.get(target) not in (None, os.environ[key]):
+            logger.info("%s overrides %s", key, target)
+        os.environ[target] = os.environ[key]
 
 
 def _apply_nomad_client_url() -> None:
@@ -554,6 +575,7 @@ def _install_tracked_tags() -> None:
 
 _local_config = _load_local_config()
 _apply_config_env(_local_config)
+_apply_perseus_aliases()
 _apply_nomad_client_url()
 _apply_proxy_env(_local_config)
 _apply_usage_log_dir()
