@@ -22,7 +22,7 @@ import yaml
 from pydantic import BaseModel
 
 from hysprint_utils.api_calls import get_sample_entry_links, query_all
-from hysprint_utils.config import ENTRY_TYPES
+from hysprint_utils.config import ENTRY_TYPES, gui_url_for
 from hysprint_utils.consistency import (
     DEFAULT_EXCLUDE_COLUMNS,
     get_string_columns,
@@ -365,7 +365,7 @@ def load_generic_data(
         return None
     if cache is None:
         cache = {}
-    base_url = url.split("/api/")[0]
+    gui = gui_url_for(url)
     seen: set[str] = set()
     rows: list[dict] = []
 
@@ -397,9 +397,7 @@ def load_generic_data(
                 "_entry_id": entry_id,
                 "_upload_id": upload_id,
                 "_mainfile": mainfile,
-                "_gui_url": (
-                    f"{base_url}/gui/user/uploads/upload/id/{upload_id}/entry/id/{entry_id}"
-                ),
+                "_gui_url": f"{gui}/user/uploads/upload/id/{upload_id}/entry/id/{entry_id}",
             }
             _flatten(data, "", row)
             rows.append(row)

@@ -4,6 +4,7 @@ import os
 import requests
 
 from hysprint_utils.api_calls import get_current_user, password_login
+from hysprint_utils.config import gui_url_for
 from hysprint_utils.north import expired_token_hint, is_expired_token
 
 # Re-exported: code written against auth_manager.LAYOUT / STRINGS keeps working.
@@ -16,9 +17,8 @@ class APIClient:
         self.base_url = base_url
         self.api_endpoint = api_endpoint
         self.full_api_url = f"{base_url}{api_endpoint}"
-        # The GUI sits next to the API: "/nomad-oasis/api/v1" -> "/nomad-oasis/gui", and
-        # "/api/v1" (an Oasis served at the root) -> "/gui".
-        self.gui_url = f"{base_url}{api_endpoint.split('/api/')[0]}/gui"
+        # The old GUI: GUI_URL for the configured Oasis, else derived from the API location.
+        self.gui_url = gui_url_for(f"{base_url}{api_endpoint}")
 
     # Authentication endpoints
     def get_auth_token_url(self):

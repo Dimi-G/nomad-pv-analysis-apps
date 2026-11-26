@@ -14,6 +14,8 @@ from urllib.parse import quote
 
 from openpyxl.utils.dataframe import dataframe_to_rows
 
+from hysprint_utils.config import gui_url_for
+
 
 def dated_filename(filename):
     """Prefix a filename with today's date (YYYY-MM-DD) for easy identification."""
@@ -24,11 +26,10 @@ def measurement_link_html(api_url, entry_id, entry_type):
     """An <a> tag opening one measurement entry in the NOMAD GUI, labelled with the last part
     of its entry type (SEM entries open on their image preview).
 
-    The GUI sits next to the API (".../nomad-oasis/api/v1" -> ".../nomad-oasis/gui"), so the
-    link follows whatever API_ENDPOINT this deployment uses. entry_id and entry_type come from
-    NOMAD and are escaped."""
-    gui_base = api_url.split("/api/")[0]
-    path = f"{gui_base}/gui/entry/id/{quote(str(entry_id), safe='')}/data/data"
+    The GUI address comes from hysprint_utils.config.gui_url_for, so the link follows this
+    deployment's GUI_URL or API location. entry_id and entry_type come from NOMAD and are
+    escaped."""
+    path = f"{gui_url_for(api_url)}/entry/id/{quote(str(entry_id), safe='')}/data/data"
     if "SEM" in entry_type:
         path += "/images:0/image_preview/preview"
     label = html.escape(entry_type.split("_")[-1])

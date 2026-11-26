@@ -45,6 +45,7 @@ def test_combined_url_valid():
 _SETTING_NAMES = (
     "URL_BASE",
     "API_ENDPOINT",
+    "GUI_URL",
     "ID_PREFIX",
     "SCHEMA",
     "ENTRY_TYPE_JV",
@@ -69,13 +70,49 @@ def load_config(monkeypatch):
     importlib.reload(config_module)
 
 
-def test_defaults_are_the_hzb_se_oasis(load_config):
+def test_defaults_are_the_perseus_oasis(load_config):
     config = load_config()
-    assert config.URL_BASE == "https://nomad-hzb-se.helmholtz-berlin.de"
-    assert config.API_ENDPOINT == "/nomad-oasis/api/v1"
-    assert config.ID_PREFIX == "HZB_"
-    assert config.SCHEMA == "hysprint"
+    assert config.URL_BASE == "https://nomad-perseus.helmholtz-berlin.de"
+    assert config.API_ENDPOINT == "/backend/api/v1"
+    assert config.GUI_URL == "https://nomad-perseus.helmholtz-berlin.de/gui"
+    assert config.ID_PREFIX == "PERS_"
+    assert config.SCHEMA == "tfsc_general"
+    assert config.ENTRY_TYPES["jv"] == "TFSC_General_JVmeasurement"
+
+
+def test_hzb_se_settings_give_the_hzb_se_oasis(load_config):
+    config = load_config(
+        HYSPRINT_URL_BASE="https://nomad-hzb-se.helmholtz-berlin.de",
+        HYSPRINT_API_ENDPOINT="/nomad-oasis/api/v1",
+        HYSPRINT_SCHEMA="hysprint",
+        HYSPRINT_ID_PREFIX="HZB_",
+    )
+    assert config.GUI_URL == "https://nomad-hzb-se.helmholtz-berlin.de/nomad-oasis/gui"
     assert config.ENTRY_TYPES["jv"] == "HySprint_JVmeasurement"
+    assert config.ID_PREFIX == "HZB_"
+
+
+@pytest.mark.parametrize(
+    "api_url, gui_url",
+    [
+        ("https://a.example.org/nomad-oasis/api/v1", "https://a.example.org/nomad-oasis/gui"),
+        ("https://a.example.org/api/v1", "https://a.example.org/gui"),
+        ("https://a.example.org/backend/api/v1", "https://a.example.org/gui"),
+        ("https://a.example.org/backend/api/v1/", "https://a.example.org/gui"),
+        ("https://a.example.org/nomad-oasis/api", "https://a.example.org/nomad-oasis/gui"),
+    ],
+)
+def test_derive_gui_url(api_url, gui_url):
+    assert config_module.derive_gui_url(api_url) == gui_url
+
+
+def test_gui_url_setting_applies_to_the_configured_oasis_only(load_config):
+    config = load_config(PERSEUS_GUI_URL="https://gui.example.org/old-gui/")
+    assert config.GUI_URL == "https://gui.example.org/old-gui"
+    assert config.gui_url_for(config.URL_BASE + config.API_ENDPOINT) == config.GUI_URL
+    assert config.gui_url_for("https://b.example.org/nomad-oasis/api/v1") == (
+        "https://b.example.org/nomad-oasis/gui"
+    )
 
 
 def test_hysprint_names_still_work(load_config):

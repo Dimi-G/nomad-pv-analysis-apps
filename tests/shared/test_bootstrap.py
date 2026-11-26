@@ -34,6 +34,8 @@ def bs(tmp_path, monkeypatch):
     exec(compile(source, str(BOOTSTRAP), "exec"), namespace)  # noqa: S102
     monkeypatch.setattr(namespace["tempfile"], "gettempdir", lambda: str(tmp_path))
     namespace["REPO_ROOT"] = tmp_path
+    # The upstream tests describe the HZB SE default; the Perseus default is tested below.
+    namespace["DEFAULT_URL_BASE"] = namespace["HZB_SE_URL_BASE"]
     (tmp_path / "shared").mkdir()
     (tmp_path / "shared" / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
     (tmp_path / "shared" / "mod.py").write_text("x = 1\n", encoding="utf-8")
@@ -521,3 +523,32 @@ def test_perseus_url_base_stops_the_nomad_client_url_fallback(bs, monkeypatch):
     bs._apply_nomad_client_url()
     assert environ["HYSPRINT_URL_BASE"] == "https://perseus.example.org"
     assert "HYSPRINT_API_ENDPOINT" not in environ
+
+
+# =============================================================================
+# This branch's default Oasis (Perseus) and the nomad-north hub's internal NOMAD_CLIENT_URL
+# =============================================================================
+
+
+def test_default_url_base_matches_hysprint_utils_config():
+    source = BOOTSTRAP.read_text(encoding="utf-8")
+    config = (BOOTSTRAP.parent / "shared" / "hysprint_utils" / "config.py").read_text("utf-8")
+    default = source.split('DEFAULT_URL_BASE = "')[1].split('"')[0]
+    assert f'setting("URL_BASE", "{default}")' in config
+
+
+def test_unconfigured_perseus_default_gets_no_proxy(bs, client_env):
+    bs.DEFAULT_URL_BASE = "https://nomad-perseus.helmholtz-berlin.de"
+    bs._apply_nomad_client_url()
+    bs._apply_proxy_env({})
+    assert "HTTP_PROXY" not in bs.os.environ
+    assert "HTTPS_PROXY" not in bs.os.environ
+
+
+@pytest.mark.parametrize("host", ["app:8000", "app", "localhost:8000"])
+def test_container_network_host_is_ignored(bs, client_env, host):
+    # What the nomad-north hub 2.0.1 sets on Perseus (2026-11-26): its own NOMAD_API_URL.
+    client_env.setenv("NOMAD_CLIENT_URL", f"http://{host}/backend/api")
+    bs._apply_nomad_client_url()
+    assert "HYSPRINT_URL_BASE" not in bs.os.environ
+    assert "HYSPRINT_API_ENDPOINT" not in bs.os.environ

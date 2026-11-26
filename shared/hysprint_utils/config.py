@@ -33,21 +33,52 @@ def setting(name: str, default: str) -> str:
     return default
 
 
+# This branch (perseus) defaults to the Perseus Oasis: NOMAD 2.0 from FAIRmat's template,
+# API under /backend, old GUI at /gui, schema nomad-tfsc-general. The HZB SE values, for
+# running it there: URL_BASE "https://nomad-hzb-se.helmholtz-berlin.de", API_ENDPOINT
+# "/nomad-oasis/api/v1", ID_PREFIX "HZB_", SCHEMA "hysprint".
+
 # Base URL of the NOMAD Oasis instance (no trailing slash)
-URL_BASE: str = setting("URL_BASE", "https://nomad-hzb-se.helmholtz-berlin.de")
+URL_BASE: str = setting("URL_BASE", "https://nomad-perseus.helmholtz-berlin.de")
 
 # API path prefix (no trailing slash)
-API_ENDPOINT: str = setting("API_ENDPOINT", "/nomad-oasis/api/v1")
+API_ENDPOINT: str = setting("API_ENDPOINT", "/backend/api/v1")
 
 # Prefix of every sample and batch lab_id this Oasis's Excel files create
 # ("HZB_<Project>_<Batch>_<Subbatch>_C-<Sample>" on HZB SE, "PERS_..." on Perseus).
-ID_PREFIX: str = setting("ID_PREFIX", "HZB_")
+ID_PREFIX: str = setting("ID_PREFIX", "PERS_")
+
+
+def derive_gui_url(api_url: str) -> str:
+    """Where the old NOMAD GUI is, from the full API URL (no trailing slash).
+
+    The GUI sits next to the API (".../nomad-oasis/api/v1" -> ".../nomad-oasis/gui",
+    ".../api/v1" -> ".../gui"), except on a NOMAD 2.0 Oasis from FAIRmat's template: its API
+    is under "/backend" and the old GUI is at "/gui" on the root (".../backend/api/v1" ->
+    ".../gui").
+    """
+    root = api_url.rstrip("/").split("/api/")[0].removesuffix("/api")
+    return f"{root.removesuffix('/backend')}/gui"
+
+
+# Absolute URL of the old NOMAD GUI, which every "open in NOMAD" link points into
+# (no trailing slash). Set GUI_URL when the derived default does not fit the Oasis.
+GUI_URL: str = setting("GUI_URL", derive_gui_url(URL_BASE + API_ENDPOINT)).rstrip("/")
+
+
+def gui_url_for(api_url: str) -> str:
+    """The old-GUI URL for the Oasis behind api_url: GUI_URL for the configured Oasis (so a
+    GUI_URL setting applies everywhere), derive_gui_url() for any other."""
+    if api_url.rstrip("/") == (URL_BASE + API_ENDPOINT).rstrip("/"):
+        return GUI_URL
+    return derive_gui_url(api_url)
+
 
 # ---------------------------------------------------------------------------
 # NOMAD schema entry-type names
 # These are the only place in the entire codebase where schema names appear.
 # Choose the set that matches the Oasis's schema plugin with the SCHEMA setting
-# ("hysprint", the default, or "tfsc_general"), and override single names with
+# ("tfsc_general", the default on this branch, or "hysprint"), and override single names with
 # ENTRY_TYPE_<KEY> (e.g. PERSEUS_ENTRY_TYPE_JV) if needed.
 # ---------------------------------------------------------------------------
 _HYSPRINT_ENTRY_TYPES: dict[str, str] = {
@@ -84,7 +115,7 @@ ENTRY_TYPE_SETS: dict[str, dict[str, str]] = {
     "tfsc_general": _TFSC_GENERAL_ENTRY_TYPES,
 }
 
-SCHEMA: str = setting("SCHEMA", "hysprint").strip().lower()
+SCHEMA: str = setting("SCHEMA", "tfsc_general").strip().lower()
 if SCHEMA not in ENTRY_TYPE_SETS:
     raise ValueError(
         f"Unknown SCHEMA setting {SCHEMA!r} (PERSEUS_SCHEMA or HYSPRINT_SCHEMA); "

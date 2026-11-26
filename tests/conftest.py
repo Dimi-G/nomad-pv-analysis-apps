@@ -26,6 +26,22 @@ from pathlib import Path
 # Tests never need to see a figure, so use the renderer that only produces JSON.
 os.environ.setdefault("PLOTLY_RENDERER", "json")
 
+# This branch (perseus) defaults to the Perseus Oasis (hysprint_utils.config). The app tests
+# come from upstream and describe the HZB SE settings, so the suite runs with those; the
+# Perseus defaults have their own tests (tests/shared/test_config.py, test_bootstrap.py).
+# Set before any test module imports hysprint_utils.config, which reads them at import.
+SE_SETTINGS = {
+    "URL_BASE": "https://nomad-hzb-se.helmholtz-berlin.de",
+    "API_ENDPOINT": "/nomad-oasis/api/v1",
+    "SCHEMA": "hysprint",
+    "ID_PREFIX": "HZB_",
+}
+for _name, _value in SE_SETTINGS.items():
+    os.environ["HYSPRINT_" + _name] = _value
+for _name in (*SE_SETTINGS, "GUI_URL"):
+    os.environ.pop("PERSEUS_" + _name, None)
+os.environ.pop("HYSPRINT_GUI_URL", None)
+
 _REPO_ROOT = str(Path(__file__).resolve().parent.parent)
 
 for _entry in ("", _REPO_ROOT):

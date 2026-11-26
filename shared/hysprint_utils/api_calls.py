@@ -11,7 +11,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util import Retry
 
-from hysprint_utils.config import ENTRY_TYPES
+from hysprint_utils.config import ENTRY_TYPES, gui_url_for
 from hysprint_utils.north import expired_token_hint, is_expired_token
 
 logger = logging.getLogger(__name__)
@@ -608,9 +608,10 @@ def download_raw_file(url, token, upload_id, path):
 def get_sample_entry_links(url, token, sample_ids):
     """
     Batch query: returns {lab_id: full_gui_url} for all sample_ids in one API call.
-    GUI URL pattern: {base}/gui/user/uploads/upload/id/{upload_id}/entry/id/{entry_id}
+    GUI URL pattern: {gui}/user/uploads/upload/id/{upload_id}/entry/id/{entry_id}, with {gui}
+    from config.gui_url_for.
     """
-    base_url = url.split("/api/")[0]  # e.g. https://nomad-hzb-se.helmholtz-berlin.de/nomad-oasis
+    gui = gui_url_for(url)
 
     query = {
         "required": {"metadata": "*"},
@@ -628,7 +629,7 @@ def get_sample_entry_links(url, token, sample_ids):
         lab_ids = (entry.get("results") or {}).get("eln", {}).get("lab_ids", [])
         if not entry_id or not upload_id:
             continue
-        gui_url = f"{base_url}/gui/user/uploads/upload/id/{upload_id}/entry/id/{entry_id}"
+        gui_url = f"{gui}/user/uploads/upload/id/{upload_id}/entry/id/{entry_id}"
         for lab_id in lab_ids:
             if lab_id in wanted:
                 result[lab_id] = gui_url

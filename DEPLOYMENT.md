@@ -171,6 +171,13 @@ turns the default off.
 Every option below is optional; copy the block into `oasis_local_config.py` and un-comment what your
 Oasis needs. The table after it explains each variable.
 
+**On the `perseus` branch the defaults are the Perseus Oasis** (`https://nomad-perseus.helmholtz-berlin.de`,
+API `/backend/api/v1`, GUI `/gui`, schema `tfsc_general`, ID prefix `PERS_`), so Perseus needs no
+`oasis_local_config.py` for these. Running this branch on HZB SE needs `HYSPRINT_URL_BASE`,
+`HYSPRINT_API_ENDPOINT`, `HYSPRINT_SCHEMA = "hysprint"` and `HYSPRINT_ID_PREFIX = "HZB_"`.
+The nomad-north hub (2.0.1) passes its internal `NOMAD_CLIENT_URL` (`http://app:8000/...`);
+`bootstrap.py` ignores such container-network names and keeps the default.
+
 Every `HYSPRINT_<NAME>` variable can also be written `PERSEUS_<NAME>` (for example
 `PERSEUS_URL_BASE`). When both are set, the `PERSEUS_` value wins: `bootstrap.py` copies it
 over the `HYSPRINT_` one, and `hysprint_utils.config.setting()` reads it first.
@@ -253,6 +260,7 @@ over the `HYSPRINT_` one, and `hysprint_utils.config.setting()` reads it first.
 | `HYSPRINT_SCHEMA` | the Oasis does not run `nomad_hysprint` | `"tfsc_general"` switches `ENTRY_TYPES` in `shared/hysprint_utils/config.py` to the `TFSC_General_*` names (batch, sample, jv, eqe, mppt). Keys tfsc has no type for (abspl, xrd, trpl, nmr, sem) keep their HySprint names; hide the apps that use them. An unknown value stops the apps with an error. |
 | `HYSPRINT_ENTRY_TYPE_<KEY>` | only to rename one entry type | Overrides one `ENTRY_TYPES` value after `HYSPRINT_SCHEMA`, e.g. `HYSPRINT_ENTRY_TYPE_JV`. |
 | `HYSPRINT_ID_PREFIX` | the Oasis's lab_ids do not start with `HZB_` | Used by the Excel_creator Nomad ID formula and NOMAD prefill, and by smart_databaser. Perseus: `"PERS_"`. |
+| `HYSPRINT_GUI_URL` | the old NOMAD GUI is not where the API location suggests | Absolute URL of the old GUI, target of every "open in NOMAD" link. Default derived from the API: `.../nomad-oasis/api/v1` gives `.../nomad-oasis/gui`, and the NOMAD 2.0 template's `.../backend/api/v1` gives `.../gui` on the root. |
 | `HTTP_PROXY`, `HTTPS_PROXY` | the container has no direct outbound route | Applied *before* `pip install shared/` runs, because pip fetches `hatchling` from PyPI to build it. Also picked up by `git` for the `insitu_analyser` dependency. |
 | `NO_PROXY` | whenever a proxy is set | Hosts that must be reached *without* the proxy. Defaults to `localhost,127.0.0.1` if omitted. Do not add the Oasis host unless a direct call to it actually works from the container - on CE-AME it does not, and excluding it breaks every API call with `Errno 113 No route to host`. |
 | `HYSPRINT_USAGE_LOG_DIR` | only to keep usage logs somewhere else | Folder for `notebook_usage.log` and `button_usage.log` (`hysprint_utils.usage_tracking`). Defaults to `shared/log/` in the uploaded repo, so every app in one upload writes to the same two files. Logs from older versions, kept next to `hysprint_utils`, are moved there on first use. |

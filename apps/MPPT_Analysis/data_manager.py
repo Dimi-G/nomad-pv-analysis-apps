@@ -20,7 +20,7 @@ from hysprint_utils.api_calls import (
     get_sample_description,
     query_all,
 )
-from hysprint_utils.config import ENTRY_TYPES
+from hysprint_utils.config import ENTRY_TYPES, gui_url_for
 
 logger = logging.getLogger(__name__)
 
@@ -688,19 +688,14 @@ class DataManager:
     def _entry_gui_url(self, upload_id, entry_id):
         """Build a link to this entry's fitted results in the NOMAD GUI.
 
-        Derived from self.url (URL_BASE + API_ENDPOINT, e.g.
-        "https://nomad-hzb-se.helmholtz-berlin.de/nomad-oasis/api/v1") rather than importing
-        URL_BASE separately, since the GUI mount point is the same
-        "/nomad-oasis" prefix with "/api/v1" swapped for "/gui" - avoids a
-        second, possibly-diverging way to name the same server.
+        From self.url (URL_BASE + API_ENDPOINT) through hysprint_utils.config.gui_url_for, so
+        the link follows this deployment's GUI_URL or API location.
         """
         if not upload_id or not entry_id:
             return None
-        api_suffix = "/api/v1"
-        api_root = self.url.rstrip("/")
-        if not api_root.endswith(api_suffix):
+        if not self.url.rstrip("/").endswith("/api/v1"):
             return None
-        gui_root = api_root[: -len(api_suffix)] + "/gui"
+        gui_root = gui_url_for(self.url)
         return (
             f"{gui_root}/user/uploads/upload/id/{upload_id}/entry/id/{entry_id}/data/data/results/0"
         )

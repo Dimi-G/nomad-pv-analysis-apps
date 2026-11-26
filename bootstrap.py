@@ -70,6 +70,11 @@ PROXY_KEYS = ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY")
 HZB_SE_URL_BASE = "https://nomad-hzb-se.helmholtz-berlin.de"
 HZB_SE_PROXY = "http://proxy.csn29.bessy.de:3128"
 
+# The Oasis the apps use when nothing names one: must equal the URL_BASE default in
+# shared/hysprint_utils/config.py (tests/shared/test_bootstrap.py checks). This branch
+# defaults to Perseus, which gets no proxy by default.
+DEFAULT_URL_BASE = "https://nomad-perseus.helmholtz-berlin.de"
+
 
 def _load_local_config() -> dict[str, str]:
     """Return the uppercase string assignments in oasis_local_config.py, if any."""
@@ -133,9 +138,16 @@ def _apply_nomad_client_url() -> None:
         return
     parsed = urlsplit(client_url)
     # HZB SE sets NOMAD_CLIENT_URL=http://0.0.0.0/nomad-oasis/api: the address NOMAD listens on,
-    # not one a client can call. An unspecified host says nothing about the Oasis, so it falls
+    # not one a client can call. The nomad-north hub (2.0.1, e.g. Perseus) sets its internal
+    # http://app:8000/backend/api: a container-network name, which neither a browser (GUI
+    # links) nor every container can reach. Neither says where the Oasis is, so both fall
     # back to the default (and, on HZB SE, to the HZB proxy) as before.
-    if parsed.scheme not in ("http", "https") or parsed.hostname in (None, "", "0.0.0.0", "::"):
+    host = parsed.hostname or ""
+    if (
+        parsed.scheme not in ("http", "https")
+        or host in ("0.0.0.0", "::")
+        or ("." not in host and ":" not in host)
+    ):
         logger.warning("Ignoring unusable NOMAD_CLIENT_URL %r", client_url)
         return
 
@@ -156,7 +168,7 @@ def _apply_proxy_env(config: dict[str, str]) -> None:
 
     # _apply_config_env and _apply_nomad_client_url have already set HYSPRINT_URL_BASE if
     # anything names the Oasis.
-    uses_hzb_se = os.environ.get("HYSPRINT_URL_BASE", HZB_SE_URL_BASE) == HZB_SE_URL_BASE
+    uses_hzb_se = os.environ.get("HYSPRINT_URL_BASE", DEFAULT_URL_BASE) == HZB_SE_URL_BASE
     if uses_hzb_se and "HTTP_PROXY" not in config and "HTTPS_PROXY" not in config:
         config = {**config, "HTTP_PROXY": HZB_SE_PROXY, "HTTPS_PROXY": HZB_SE_PROXY}
 
