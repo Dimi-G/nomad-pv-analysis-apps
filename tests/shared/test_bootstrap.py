@@ -546,9 +546,13 @@ def test_unconfigured_perseus_default_gets_no_proxy(bs, client_env):
 
 
 @pytest.mark.parametrize("host", ["app:8000", "app", "localhost:8000"])
-def test_container_network_host_is_ignored(bs, client_env, host):
+def test_container_network_host_is_ignored(bs, client_env, caplog, host):
     # What the nomad-north hub 2.0.1 sets on Perseus (2026-11-26): its own NOMAD_API_URL.
     client_env.setenv("NOMAD_CLIENT_URL", f"http://{host}/backend/api")
-    bs._apply_nomad_client_url()
+    with caplog.at_level(logging.INFO):
+        bs._apply_nomad_client_url()
     assert "HYSPRINT_URL_BASE" not in bs.os.environ
     assert "HYSPRINT_API_ENDPOINT" not in bs.os.environ
+    # Expected on Perseus: logged, but not as a warning shown above every app.
+    assert "NOMAD_CLIENT_URL" in caplog.text
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]

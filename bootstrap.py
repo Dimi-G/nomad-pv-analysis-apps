@@ -142,13 +142,14 @@ def _apply_nomad_client_url() -> None:
     # http://app:8000/backend/api: a container-network name, which neither a browser (GUI
     # links) nor every container can reach. Neither says where the Oasis is, so both fall
     # back to the default (and, on HZB SE, to the HZB proxy) as before.
-    host = parsed.hostname or ""
-    if (
-        parsed.scheme not in ("http", "https")
-        or host in ("0.0.0.0", "::")
-        or ("." not in host and ":" not in host)
-    ):
+    # These are the expected values on those Oasis, so they are logged at info: a warning
+    # would greet every user above every app. Only a malformed value warns.
+    if parsed.scheme not in ("http", "https"):
         logger.warning("Ignoring unusable NOMAD_CLIENT_URL %r", client_url)
+        return
+    host = parsed.hostname or ""
+    if host in ("0.0.0.0", "::") or ("." not in host and ":" not in host):
+        logger.info("Ignoring NOMAD_CLIENT_URL %r: not an address clients can use", client_url)
         return
 
     os.environ["HYSPRINT_URL_BASE"] = f"{parsed.scheme}://{parsed.netloc}"
