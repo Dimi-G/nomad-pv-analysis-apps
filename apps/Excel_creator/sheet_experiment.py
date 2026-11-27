@@ -1,9 +1,11 @@
 import logging
 
+from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
+from hysprint_utils import process_specs
 from hysprint_utils.config import ID_PREFIX
 from hysprint_utils.process_specs import (
     atmospheric_args,
@@ -12,6 +14,7 @@ from hysprint_utils.process_specs import (
     optional_block_args,
     process_family,
 )
+from hysprint_utils.process_specs_perseus import perseus_columns
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +43,20 @@ def lighten_color(hex_color, factor=0.50):
     g = int(g + (255 - g) * factor)
     b = int(b + (255 - b) * factor)
     return f"{r:02x}{g:02x}{b:02x}".upper()
+
+
+def column_comment(description=None, suggest=None):
+    """Text of a header comment: what the column is, and preset values to choose from (any
+    other value can still be typed, unlike an Excel dropdown). None when there is neither."""
+    parts = []
+    if description:
+        parts.append(description)
+    if suggest:
+        parts.append(
+            "Suggested: " + ", ".join(str(option) for option in suggest) + "\n"
+            "Any other value can be typed."
+        )
+    return "\n\n".join(parts) or None
 
 
 def write_samples(ws, samples, info_columns, first_row):
@@ -146,6 +163,21 @@ def add_experiment_sheet(workbook, process_sequence, is_testing=False, samples=N
         def optional(block_key):
             return [
                 make_label(key, val) for key, val in optional_block_args(process_name, block_key)
+            ]
+
+        if process_specs.SHEET_PROFILE == "perseus":
+            if process_name not in process_specs.PROCESSES:
+                logger.warning("Process '%s' is not in the Perseus catalogue.", process_name)
+                return [make_label("Undefined Process", "Test value")]
+            # (label, example, no dropdown, comment): presets are suggested in the comment.
+            return [
+                (
+                    column["label"],
+                    column["test"] if is_testing else None,
+                    None,
+                    column_comment(column["description"], column["suggest"]),
+                )
+                for column in perseus_columns(process_specs.PROCESSES, process_name, config)
             ]
 
         if process_name == "Experiment Info":
@@ -520,7 +552,11 @@ def add_experiment_sheet(workbook, process_sequence, is_testing=False, samples=N
         steps = generate_steps_for_process(process_name, custom_config)
 
         # Append atmospheric values if requested (for all processes except Experiment Info)
-        if process_name != "Experiment Info" and custom_config.get("add_atmospheric", False):
+        if (
+            process_specs.ATMOSPHERIC_OPTION
+            and process_name != "Experiment Info"
+            and custom_config.get("add_atmospheric", False)
+        ):
             steps.extend(make_label(key, val) for key, val in atmospheric_args())
 
         step_count = len(steps)
@@ -544,9 +580,14 @@ def add_experiment_sheet(workbook, process_sequence, is_testing=False, samples=N
             # Handle different step_item formats
             has_dropdown = False
             dropdown_options = None
+            comment = None
 
             if isinstance(step_item, tuple):
-                if len(step_item) == 3:
+                if len(step_item) == 4:
+                    # (label, test_val, dropdown_options, comment)
+                    step_label, test_val, dropdown_options, comment = step_item
+                    has_dropdown = bool(dropdown_options)
+                elif len(step_item) == 3:
                     # (label, test_val, dropdown_options)
                     step_label, test_val, dropdown_options = step_item
                     has_dropdown = True
@@ -565,6 +606,8 @@ def add_experiment_sheet(workbook, process_sequence, is_testing=False, samples=N
             cell = ws.cell(row=2, column=col_index)
             cell.value = step_label
             cell.fill = PatternFill(start_color=row2_color, end_color=row2_color, fill_type="solid")
+            if comment:
+                cell.comment = Comment(comment, "Excel creator", width=300, height=120)
             if process_name == "Experiment Info":
                 info_columns.setdefault(step_label, col_index)
 

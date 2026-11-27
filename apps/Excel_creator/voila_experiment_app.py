@@ -10,6 +10,7 @@ import ipywidgets as widgets
 import nomad_prefill
 from IPython.display import display
 
+from hysprint_utils import process_specs
 from hysprint_utils.manual import manual_panel
 from hysprint_utils.process_specs import (
     ATMOSPHERIC_CONFIG_KEY,
@@ -21,11 +22,36 @@ from hysprint_utils.process_specs import (
 logger = logging.getLogger(__name__)
 
 _APP_DIR = Path(__file__).resolve().parent
-DEFAULT_TEMPLATES_FILE = _APP_DIR / "templates" / "process_templates.json"
+# The templates of the lab whose sheets this Oasis reads (process_specs.SHEET_PROFILE).
+TEMPLATES_FILES = {
+    "hysprint": _APP_DIR / "templates" / "process_templates.json",
+    "perseus": _APP_DIR / "templates" / "perseus_process_templates.json",
+}
+DEFAULT_TEMPLATES_FILE = TEMPLATES_FILES[process_specs.SHEET_PROFILE]
 
 
 def default_templates() -> dict:
     """The built-in templates, used (in memory only) when the templates file cannot be read."""
+    if process_specs.SHEET_PROFILE == "perseus":
+        return {
+            "empty_template": {
+                "name": "Empty Template",
+                "description": "Start with just Experiment Info",
+                "category": "Basic",
+                "process_sequence": [{"process": "Experiment Info"}],
+            },
+            "simple_coating": {
+                "name": "Simple Coating",
+                "description": "Basic coating process",
+                "category": "Coating Processes",
+                "process_sequence": [
+                    {"process": "Experiment Info"},
+                    {"process": "Cleaning/Activation O2-Plasma"},
+                    {"process": "Slot Die Coating", "config": {"solvents": 1, "solutes": 1}},
+                    {"process": "Evaporation"},
+                ],
+            },
+        }
     return {
         "empty_template": {
             "name": "Empty Template",
@@ -54,7 +80,10 @@ def _known_config_keys(process_name: str) -> set[str]:
     meta = PROCESSES.get(process_name, {}).get("meta", {})
     keys = {key for key, *_ in meta.get("numeric_config", [])}
     keys |= {key for key, *_ in meta.get("boolean_config", [])}
-    return keys | {ATMOSPHERIC_CONFIG_KEY}
+    keys |= {key for key, *_ in meta.get("choice_config", [])}
+    if process_specs.ATMOSPHERIC_OPTION:
+        keys.add(ATMOSPHERIC_CONFIG_KEY)
+    return keys
 
 
 def validate_template(template) -> list[str]:
@@ -382,6 +411,9 @@ class MinimalistExperimentBuilder:
         for key, _label, min_val, _max_val in meta.get("numeric_config", []):
             if key not in process_data.get("config", {}):
                 process_data.setdefault("config", {})[key] = min_val
+        for key, _label, _options, default in meta.get("choice_config", []):
+            if key not in process_data.get("config", {}):
+                process_data.setdefault("config", {})[key] = default
         config = process_data.get("config", {})
 
         # Index label
@@ -420,6 +452,8 @@ class MinimalistExperimentBuilder:
         main_row = widgets.HBox(
             main_row_elements,
             layout=widgets.Layout(
+                # Perseus coating rows have four counts and two unit choices: wrap.
+                flex_flow="row wrap",
                 margin="1px 0",
                 padding="5px",
                 border="1px solid #e0e0e0",
@@ -439,6 +473,8 @@ class MinimalistExperimentBuilder:
             checkbox_row = widgets.HBox(
                 checkbox_row_elements,
                 layout=widgets.Layout(
+                    # A Perseus coating process has up to nine options: wrap, never overflow.
+                    flex_flow="row wrap",
                     margin="0",
                     padding="5px",
                     border="1px solid #e0e0e0",
@@ -468,7 +504,7 @@ class MinimalistExperimentBuilder:
 
         # Add Atmospheric Values checkbox for all processes except Experiment Info
         # This must be added BEFORE the early return for non-configurable processes
-        if process_name != "Experiment Info":
+        if process_specs.ATMOSPHERIC_OPTION and process_name != "Experiment Info":
             atmospheric_checkbox = widgets.Checkbox(
                 value=config.get("add_atmospheric", False),
                 description="Add Atmospheric Values",
@@ -499,6 +535,21 @@ class MinimalistExperimentBuilder:
                 names="value",
             )
             numeric_controls.append(widget)
+
+        # Choices such as the concentration unit of the solutes (Perseus).
+        for key, label, options, default in meta.get("choice_config", []):
+            dropdown = widgets.Dropdown(
+                options=options,
+                value=config.get(key, default) if config.get(key, default) in options else default,
+                description=f"{label}:",
+                style={"description_width": "initial"},
+                layout=widgets.Layout(width="170px"),
+            )
+            dropdown.observe(
+                lambda change, idx=index, k=key: self._update_config(idx, k, change["new"]),
+                names="value",
+            )
+            numeric_controls.append(dropdown)
 
         for key, label in meta.get("boolean_config", []):
             checkbox = widgets.Checkbox(

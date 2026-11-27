@@ -5,6 +5,9 @@ from openpyxl import Workbook
 from sheet_data_entry_guide import add_guide_sheet
 from sheet_experiment import add_experiment_sheet
 from sheet_how_to_cite import add_citation_sheet
+from sheet_products import add_products_sheet
+
+from hysprint_utils import process_specs
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +23,9 @@ class ExperimentExcelBuilder:
         add_experiment_sheet(
             self.workbook, self.process_sequence, self.is_testing, samples=self.samples
         )
+        if process_specs.SHEET_PROFILE == "perseus":
+            # Second sheet: the Perseus parser reads it as the product table.
+            add_products_sheet(self.workbook, self.is_testing)
         add_guide_sheet(self.workbook)
         add_citation_sheet(self.workbook)
 

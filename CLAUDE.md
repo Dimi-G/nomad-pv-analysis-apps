@@ -144,8 +144,13 @@ dropped. Route it through an `Output()` that stays in the displayed tree
   `Manuel_echem_function` and a local `nomad_api_calls.py` (4 functions only it has: not yet moved to
   `hysprint_utils`); `Untitled`, `DRT_tools` and the vendored pyDRTtools tutorial are untouched.
 - Oasis-specific content has three ad-hoc mechanisms (per-item env override in App_dashboard,
-  the deliberate SE pin in PeroDatabase_downloader, derivation from `hysprint_utils.config`),
-  and the Excel_creator guide link (`sheet_data_entry_guide.py`) awaits a decision. Don't add
-  a fourth mechanism.
+  the deliberate SE pin in PeroDatabase_downloader, derivation from `hysprint_utils.config`,
+  which the Excel_creator guide link now uses). Don't add a fourth mechanism.
+- Excel columns per lab: `process_specs.PROCESSES` is the HySprint catalogue, or on Perseus
+  (`SCHEMA` `tfsc_general`) the Perseus one from `process_specs_perseus.py`; code that differs
+  checks `process_specs.SHEET_PROFILE`. The Perseus catalogue is driven by each process's
+  `layout` (`perseus_columns`); its columns are Perseus_excel's plus the HySprint ones the tfsc
+  parser reads. Perseus files get a Products sheet, which must stay second (the tfsc parser
+  reads sheet index 1 as the product table).
 - NOMAD-plugin packaging (NORTH tools, Dockerfiles, root `[project]`): open decisions in issue
   #62; scaffold nothing without sign-off.

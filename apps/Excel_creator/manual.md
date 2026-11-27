@@ -8,11 +8,16 @@ with the Smart Databaser, or by hand. The app builds the empty sheet with the ri
 fill in the values in Excel. It only contacts NOMAD when you open *Optional: prefill from
 NOMAD* (see below).
 
+The columns are those of the Oasis the app runs on: **Perseus** (thin-film solar cells and
+modules, the columns of the former Perseus Excel creator) or **HySprint** (HZB SE). Where this
+manual differs between the two, it says so.
+
 ## Step by step
 
 1. **Pick a template.** Choose one in the *Template* list and press *Apply*, or keep the default
    "Empty Template", which holds only *Experiment Info*. Templates are stored in
-   `templates/process_templates.json`. A template that cannot be applied (no name, no process
+   `templates/perseus_process_templates.json` (Perseus: Empty Template, Test All Processes,
+   Printed Module) or `templates/process_templates.json` (HySprint). A template that cannot be applied (no name, no process
    sequence, or a process the app does not offer) is left out of the list and the reason is
    shown under *Status*.
 2. **Adjust the process sequence.** Each row is one process step, in the order of the sheet.
@@ -21,8 +26,22 @@ NOMAD* (see below).
    - The number boxes set how many columns of a kind the step gets (for example Solvents,
      Solutes and Steps of a Spin Coating); the checkboxes switch optional blocks on (for
      example Antisolvent, Gas Quenching).
-   - *Add Atmospheric Values* (every step except *Experiment Info*) adds the columns for room
-     temperature, humidity and the glovebox values.
+   - **Perseus:** the coating steps (Spin, Slot Die, Inkjet, Blade, Gravure, Screen) also have
+     *Additives*, and a unit for the solute and the additive concentration (`[mM]`, `[mg/ml]`,
+     `[wt%]`, `[ul/ml]`); the unit becomes part of the column name. Their checkboxes:
+     - *Solvent IDs*, *Solute IDs*, *Additive IDs* and *Layer ID* add a *chemical ID* column for
+       product tracking (see the Products sheet below). Evaporation, Sputtering and ALD have
+       *Layer ID* too.
+     - *Annealing* adds the annealing columns; *IR Annealing* adds them with the IR power and
+       distance.
+     - Each step offers only the quenching NOMAD reads for it: Spin Coating antisolvent, gas or
+       vacuum; Slot Die air knife; Inkjet GAVD; Blade gas, vacuum or air knife; Gravure
+       antisolvent or air knife; Screen gas or air knife. NOMAD records one quenching per
+       step.
+     - *Carbon Paste* (Evaporation) makes the layer a carbon paste layer with a drying time.
+   - **HySprint:** *Add Atmospheric Values* (every step except *Experiment Info*) adds the
+     columns for room temperature, humidity and the glovebox values. Perseus coating and
+     deposition steps always have their room temperature, humidity and glovebox oxygen columns.
    - The green **+** inserts a new step (a *Generic Process*) below the row; the red **-**
      removes it.
    - If one batch uses different methods for the same layer (for example spin coating and slot
@@ -36,20 +55,33 @@ NOMAD* (see below).
 4. **Press *Generate Excel*.** A download link appears (`experiment_<date>_<time>.xlsx`). If
    the file cannot be built, the reason is shown under *Status* and no file is offered.
 
-Process types you can choose: Experiment Info, ALD, Annealing, Blade Coating, Cleaning O2-Plasma,
-Cleaning UV-Ozone, Co-Evaporation, Dip Coating, Evaporation, Generic Process, Ink Recycling,
-Inkjet Printing, Laser Scribing, Screen Printing, Slot Die Coating, Spin Coating, Sputtering.
+Process types you can choose:
+
+- **Perseus:** Experiment Info, ALD, Blade Coating, Cleaning/Activation Corona,
+  Cleaning/Activation O2-Plasma, Cleaning/Activation UV-Ozone, Encapsulation, Evaporation,
+  Generic Process, Gravure Printing, Inkjet Printing, Lamination, Laser Scribing, Screen
+  Printing, Slot Die Coating, Spin Coating, Sputtering, Wet Cleaning.
+- **HySprint:** Experiment Info, ALD, Annealing, Blade Coating, Cleaning O2-Plasma, Cleaning
+  UV-Ozone, Co-Evaporation, Dip Coating, Evaporation, Generic Process, Ink Recycling, Inkjet
+  Printing, Laser Scribing, Screen Printing, Slot Die Coating, Spin Coating, Sputtering.
 
 ## The file you get
 
-Three sheets:
+Three sheets (four on Perseus):
 
 - **Experiment Data**: row 1 names the steps, row 2 holds the column names, and the data rows
   start at row 3 (the example row, if you ticked it). The *Nomad ID* column is a formula for
   rows 3 to 500: it joins *Project_Name*, *Batch*, *Subbatch* and *Sample* as
-  `HZB_<Project_Name>_<Batch>_<Subbatch>_C-<Sample>` and stays empty while *Project_Name* of
-  that row is empty.
-  Columns with a fixed list of choices have a dropdown for rows 3 to 1000.
+  `PERS_<Project_Name>_<Batch>_<Subbatch>_C-<Sample>` (Perseus; `HZB_` on HySprint) and stays
+  empty while *Project_Name* of that row is empty.
+  - **Perseus:** a column with a small red corner has a comment: hover over its name to see what
+    it means and, for some columns, suggested values. Any other value can be typed.
+  - **HySprint:** columns with a fixed list of choices have a dropdown for rows 3 to 1000.
+- **Products** (Perseus only, the second sheet): one row per product you use, with its
+  *Chemical ID*, lot and product number, supplier, dates and cost. Enter that Chemical ID in a
+  step's *chemical ID* column, and NOMAD adds the product's data to that solvent, solute,
+  additive, layer, adhesive or barrier foil. NOMAD reads the second sheet as the product table,
+  so keep *Products* second.
 - **Data Entry Guide**: a table per process type (field, description, format, unit, example).
   It is generated from the same catalogue as the columns, so it lists exactly the columns of
   the sheet.
@@ -67,7 +99,7 @@ one sample per row, sorted by name:
 
 - its NOMAD lab_id into *Nomad ID* (instead of the formula),
 - *Project_Name*, *Batch*, *Subbatch* and *Sample*, read back from a lab_id that has the form
-  the formula makes (`HZB_<Project_Name>_<Batch>_<Subbatch>_C-<Sample>`); for any other lab_id
+  the formula makes (`PERS_<Project_Name>_<Batch>_<Subbatch>_C-<Sample>`); for any other lab_id
   these stay empty,
 - everything NOMAD knows of the sample and its substrate: *Sample dimension*, *Sample area*,
   *Number of pixels*, *Pixel area*, *Substrate material*, *Substrate conductive layer* (the
@@ -118,6 +150,8 @@ Because a second Excel never changes existing entries, correct mistakes in NOMAD
 
 ## Known limits
 
+- Open the file in Excel (or LibreOffice) and save it before uploading: NOMAD reads the *Nomad
+  ID* that Excel computes from the formula, and a file never opened there has none.
 - The *Nomad ID* formula covers 498 data rows; for more samples copy it down.
 - Column names and the allowed processes come from the shared process catalogue
   (`shared/hysprint_utils/process_specs.py`); a new process type has to be added there first.

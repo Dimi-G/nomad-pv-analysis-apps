@@ -54,6 +54,9 @@ Quenching), "config_defaults" (starting config dict for a newly-added
 process instance).
 """
 
+from hysprint_utils.config import SCHEMA
+from hysprint_utils.process_specs_perseus import build_perseus_processes
+
 # ---------------------------------------------------------------------------
 # Shared coating-family blocks - Spin Coating / Dip Coating / Slot Die
 # Coating / Inkjet Printing / Blade Coating / Screen Printing all share the
@@ -1432,6 +1435,19 @@ PROCESSES = {
 # behavior-neutral cleanup of dead data, not a functional change - confirmed by
 # grepping gui_components.py/sheet_experiment.py for both strings (no hits) before
 # removing either.
+
+# PROCESSES above is the HySprint catalogue. On the Perseus Oasis (SCHEMA "tfsc_general") the
+# sheets have the Perseus columns instead: PROCESSES becomes the Perseus catalogue, built on the
+# HySprint one (process_specs_perseus.py). Code that differs between the two checks
+# SHEET_PROFILE.
+HYSPRINT_PROCESSES = PROCESSES
+SHEET_PROFILE = "perseus" if SCHEMA == "tfsc_general" else "hysprint"
+if SHEET_PROFILE == "perseus":
+    PROCESSES = build_perseus_processes(HYSPRINT_PROCESSES)
+
+# The "Add Atmospheric Values" option: the Perseus coating and deposition processes have their
+# own room/glovebox columns, which the atmospheric block would duplicate.
+ATMOSPHERIC_OPTION = SHEET_PROFILE == "hysprint"
 
 AVAILABLE_PROCESSES = ["Experiment Info"] + sorted(k for k in PROCESSES if k != "Experiment Info")
 

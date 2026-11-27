@@ -12,12 +12,13 @@ from pathlib import Path
 
 EXCEL_CREATOR_DIR = Path(__file__).resolve().parent.parent / "Excel_creator"
 
-# Dependency order: experiment_excel_builder imports the three sheet modules by bare name,
+# Dependency order: experiment_excel_builder imports the four sheet modules by bare name,
 # which resolve against the sys.modules entries registered before it.
 _MODULE_NAMES = (
     "sheet_data_entry_guide",
     "sheet_how_to_cite",
     "sheet_experiment",
+    "sheet_products",
     "experiment_excel_builder",
 )
 

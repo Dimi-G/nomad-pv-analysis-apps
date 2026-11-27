@@ -1,0 +1,334 @@
+{
+  "metadata": {
+    "version": "2.0",
+    "description": "Perseus process templates for solar cell manufacturing (from Perseus_excel)",
+    "last_updated": "2026-11-27",
+    "for_project": "PERSEUS NOMAD OASIS"
+  },
+  "templates": {
+    "empty_template": {
+      "name": "Empty Template",
+      "description": "Start with just Experiment Info",
+      "category": "Basic",
+      "process_sequence": [
+        {
+          "process": "Experiment Info"
+        }
+      ]
+    },
+    "test_all_processes": {
+      "name": "Test All Processes",
+      "description": "Test file with every Perseus process and most options",
+      "category": "Test Processes",
+      "process_sequence": [
+        {
+          "process": "Experiment Info"
+        },
+        {
+          "process": "Laser Scribing"
+        },
+        {
+          "process": "Wet Cleaning",
+          "config": {
+            "solvents": 2
+          }
+        },
+        {
+          "process": "Cleaning/Activation O2-Plasma"
+        },
+        {
+          "process": "Cleaning/Activation UV-Ozone"
+        },
+        {
+          "process": "Cleaning/Activation Corona"
+        },
+        {
+          "process": "Spin Coating",
+          "config": {
+            "solvents": 2,
+            "solutes": 2,
+            "spinsteps": 2,
+            "antisolvent": true
+          }
+        },
+        {
+          "process": "Spin Coating",
+          "config": {
+            "solvents": 1,
+            "solutes": 1,
+            "spinsteps": 1,
+            "vacuumquenching": true
+          }
+        },
+        {
+          "process": "Spin Coating",
+          "config": {
+            "solvents": 1,
+            "solutes": 1,
+            "spinsteps": 1,
+            "gasquenching": true,
+            "annealing": true
+          }
+        },
+        {
+          "process": "Slot Die Coating",
+          "config": {
+            "solvents": 1,
+            "solutes": 1,
+            "airknifegasquenching": true,
+            "solvent_tracking": true,
+            "layer_tracking": true
+          }
+        },
+        {
+          "process": "Inkjet Printing",
+          "config": {
+            "solvents": 1,
+            "solutes": 1,
+            "annealing": true,
+            "gavd": true
+          }
+        },
+        {
+          "process": "Blade Coating",
+          "config": {
+            "solvents": 1,
+            "solutes": 1,
+            "airknifegasquenching": true
+          }
+        },
+        {
+          "process": "Gravure Printing",
+          "config": {
+            "solvents": 1,
+            "solutes": 1,
+            "additives": 1,
+            "antisolvent": true,
+            "annealing": true,
+            "IRannealing": true,
+            "solute_conc_unit": "[mg/ml]"
+          }
+        },
+        {
+          "process": "Screen Printing",
+          "config": {
+            "solvents": 1,
+            "solutes": 1,
+            "additives": 1,
+            "annealing": true,
+            "additive_conc_unit": "[wt%]"
+          }
+        },
+        {
+          "process": "Evaporation",
+          "config": {
+            "carbon_paste": true
+          }
+        },
+        {
+          "process": "Evaporation"
+        },
+        {
+          "process": "Sputtering",
+          "config": {
+            "layer_tracking": true
+          }
+        },
+        {
+          "process": "ALD"
+        },
+        {
+          "process": "Lamination"
+        },
+        {
+          "process": "Encapsulation"
+        },
+        {
+          "process": "Generic Process"
+        }
+      ]
+    },
+    "printed_module_gravure_slotdie": {
+      "name": "Printed Module (Screen/Gravure/Slot Die + Encapsulation)",
+      "description": "Screen-printed contact, O2-plasma, gravure and slot-die layers with chemical ID tracking, evaporation, screen-printed top contact, lamination and encapsulation",
+      "category": "Printed Modules",
+      "process_sequence": [
+        {
+          "process": "Experiment Info"
+        },
+        {
+          "process": "Screen Printing",
+          "config": {
+            "solvents": 1,
+            "solutes": 1,
+            "solute_conc_unit": "[mg/ml]"
+          }
+        },
+        {
+          "process": "Cleaning/Activation O2-Plasma"
+        },
+        {
+          "process": "Gravure Printing",
+          "config": {
+            "solvents": 3,
+            "solutes": 1,
+            "additives": 1,
+            "solute_conc_unit": "[mg/ml]",
+            "additive_conc_unit": "[mg/ml]",
+            "solvent_tracking": true,
+            "solute_tracking": true,
+            "additive_tracking": true,
+            "layer_tracking": true,
+            "annealing": true
+          }
+        },
+        {
+          "process": "Cleaning/Activation O2-Plasma"
+        },
+        {
+          "process": "Gravure Printing",
+          "config": {
+            "solvents": 3,
+            "solutes": 4,
+            "additives": 2,
+            "solute_conc_unit": "[mg/ml]",
+            "additive_conc_unit": "[mg/ml]",
+            "solvent_tracking": true,
+            "solute_tracking": true,
+            "additive_tracking": true,
+            "layer_tracking": true,
+            "IRannealing": true,
+            "annealing": true
+          }
+        },
+        {
+          "process": "Slot Die Coating",
+          "config": {
+            "solvents": 3,
+            "solutes": 4,
+            "additives": 2,
+            "solute_conc_unit": "[mg/ml]",
+            "additive_conc_unit": "[mg/ml]",
+            "solvent_tracking": true,
+            "solute_tracking": true,
+            "additive_tracking": true,
+            "layer_tracking": true,
+            "IRannealing": true,
+            "annealing": true,
+            "airknifegasquenching": true
+          }
+        },
+        {
+          "process": "Gravure Printing",
+          "config": {
+            "solvents": 2,
+            "solutes": 2,
+            "additives": 3,
+            "solute_conc_unit": "[mg/ml]",
+            "additive_conc_unit": "[mg/ml]",
+            "solvent_tracking": true,
+            "solute_tracking": true,
+            "additive_tracking": true,
+            "layer_tracking": true,
+            "annealing": true
+          }
+        },
+        {
+          "process": "Gravure Printing",
+          "config": {
+            "solvents": 2,
+            "solutes": 2,
+            "additives": 3,
+            "solute_conc_unit": "[mg/ml]",
+            "additive_conc_unit": "[mg/ml]",
+            "solvent_tracking": true,
+            "solute_tracking": true,
+            "additive_tracking": true,
+            "layer_tracking": true,
+            "annealing": true
+          }
+        },
+        {
+          "process": "Gravure Printing",
+          "config": {
+            "solvents": 2,
+            "solutes": 2,
+            "additives": 3,
+            "solute_conc_unit": "[mg/ml]",
+            "additive_conc_unit": "[mg/ml]",
+            "solvent_tracking": true,
+            "solute_tracking": true,
+            "additive_tracking": true,
+            "layer_tracking": true,
+            "annealing": true
+          }
+        },
+        {
+          "process": "Gravure Printing",
+          "config": {
+            "solvents": 2,
+            "solutes": 2,
+            "additives": 3,
+            "solute_conc_unit": "[mg/ml]",
+            "additive_conc_unit": "[mg/ml]",
+            "solvent_tracking": true,
+            "solute_tracking": true,
+            "additive_tracking": true,
+            "layer_tracking": true,
+            "annealing": true
+          }
+        },
+        {
+          "process": "Slot Die Coating",
+          "config": {
+            "solvents": 2,
+            "solutes": 2,
+            "additives": 3,
+            "solute_conc_unit": "[mg/ml]",
+            "additive_conc_unit": "[mg/ml]",
+            "solvent_tracking": true,
+            "solute_tracking": true,
+            "additive_tracking": true,
+            "layer_tracking": true,
+            "annealing": true,
+            "airknifegasquenching": true
+          }
+        },
+        {
+          "process": "Slot Die Coating",
+          "config": {
+            "solvents": 2,
+            "solutes": 2,
+            "additives": 3,
+            "solute_conc_unit": "[mg/ml]",
+            "additive_conc_unit": "[mg/ml]",
+            "solvent_tracking": true,
+            "solute_tracking": true,
+            "additive_tracking": true,
+            "layer_tracking": true,
+            "annealing": true,
+            "airknifegasquenching": true
+          }
+        },
+        {
+          "process": "Evaporation"
+        },
+        {
+          "process": "Screen Printing",
+          "config": {
+            "solvents": 1,
+            "solutes": 1,
+            "solute_conc_unit": "[mM]",
+            "annealing": true
+          }
+        },
+        {
+          "process": "Lamination"
+        },
+        {
+          "process": "Encapsulation"
+        }
+      ]
+    }
+  }
+}
