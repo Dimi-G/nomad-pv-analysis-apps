@@ -542,6 +542,125 @@ def get_upload_ids_for_samples(url, token, sample_ids):
     return found
 
 
+def get_upload_ids_by_sample(url, token, sample_ids):
+    """{sample lab_id: sorted list of the distinct uploads holding an entry with that lab_id}
+    for every sample id, in one paginated query. A sample without an entry gets [].
+
+    Unlike get_upload_ids_for_samples, which keeps the first upload it sees, this shows a
+    sample that exists in several uploads, so a caller can refuse to guess."""
+    sample_ids = list(sample_ids)
+    found = {sample_id: set() for sample_id in sample_ids}
+    if not sample_ids:
+        return {}
+    query = {
+        "required": {"include": ["entry_id", "upload_id", "results.eln.lab_ids"]},
+        "owner": "visible",
+        "query": {"results.eln.lab_ids:any": sample_ids},
+        "pagination": {"page_size": DEFAULT_PAGE_SIZE},
+    }
+    for entry in query_all(url, token, "entries/query", query):
+        upload_id = entry.get("upload_id")
+        lab_ids = ((entry.get("results") or {}).get("eln") or {}).get("lab_ids") or []
+        for lab_id in lab_ids:
+            if lab_id in found and upload_id:
+                found[lab_id].add(upload_id)
+    return {sample_id: sorted(uploads) for sample_id, uploads in found.items()}
+
+
+RAWDIR_PAGE_SIZE = 1000
+
+
+def list_upload_raw_files(url, token, upload_id, page_size=RAWDIR_PAGE_SIZE):
+    """Paths (relative to the raw folder) of every file in an upload, subfolders included,
+    read through the rawdir endpoint. Raises requests.HTTPError when a listing fails."""
+    headers = {"Authorization": f"Bearer {token}"}
+    files = []
+    folders = [""]
+    while folders:
+        folder = folders.pop(0)
+        for page in range(1, MAX_PAGES + 1):
+            response = SESSION.get(
+                f"{url}/uploads/{upload_id}/rawdir/{quote(folder, safe='/')}",
+                headers=headers,
+                params={"page": page, "page_size": page_size, "include_entry_info": False},
+                timeout=REQUEST_TIMEOUT,
+            )
+            response.raise_for_status()
+            payload = response.json()
+            content = (payload.get("directory_metadata") or {}).get("content") or []
+            for element in content:
+                path = f"{folder}/{element['name']}" if folder else element["name"]
+                (files if element.get("is_file") else folders).append(path)
+            total = (payload.get("pagination") or {}).get("total") or 0
+            if not content or page * page_size >= total:
+                break
+    return files
+
+
+def put_raw_file(url, token, upload_id, filename, content, mime_type):
+    """PUT one file (bytes) into an upload's raw folder without waiting. NOMAD unpacks a zip
+    and starts processing the upload. Raises requests.HTTPError when the PUT fails."""
+    response = WRITE_SESSION.put(
+        f"{url}/uploads/{upload_id}/raw/",
+        data={"wait_for_processing": False},
+        headers={"Authorization": f"Bearer {token}"},
+        files={"file": (filename, content, mime_type)},
+        timeout=REQUEST_TIMEOUT,
+    )
+    response.raise_for_status()
+    return response
+
+
+def request_processing(url, token, upload_id):
+    """Ask NOMAD to process an upload. Returns the response unchecked: NOMAD refuses (400)
+    while the upload is still processing, and the caller reports that."""
+    return WRITE_SESSION.post(
+        f"{url}/uploads/{upload_id}/action/process",
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=REQUEST_TIMEOUT,
+    )
+
+
+def upload_progress(url, token, upload_id):
+    """Processing state of an upload and how many of its entries have finished:
+    {"running", "status", "message", "errors", "ok", "failed", "total"}."""
+    response = SESSION.get(
+        f"{url}/uploads/{upload_id}/entries",
+        headers={"Authorization": f"Bearer {token}"},
+        params={"page_size": 1},
+        timeout=REQUEST_TIMEOUT,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    upload = payload["upload"]
+    return {
+        "running": upload["process_running"],
+        "status": upload.get("process_status"),
+        "message": upload.get("last_status_message"),
+        "errors": upload.get("errors") or [],
+        "ok": payload.get("processing_successful", 0),
+        "failed": payload.get("processing_failed", 0),
+        "total": (payload.get("pagination") or {}).get("total", 0),
+    }
+
+
+def entries_not_ok(url, token, upload_id, page_size=1000):
+    """[(mainfile, process_status)] of the entries of an upload that did not finish
+    successfully (failed, or still waiting)."""
+    response = SESSION.get(
+        f"{url}/uploads/{upload_id}/entries",
+        headers={"Authorization": f"Bearer {token}"},
+        params={"page_size": page_size, "order_by": "process_status"},
+        timeout=REQUEST_TIMEOUT,
+    )
+    response.raise_for_status()
+    return [
+        (entry["mainfile"], entry["process_status"])
+        for entry in response.json().get("data", [])
+        if entry.get("process_status") != "SUCCESS"
+    ]
+
+
 def upload_raw_file_and_wait(
     url,
     token,
@@ -561,17 +680,8 @@ def upload_raw_file_and_wait(
     is tolerated to fail, the poll decides the outcome. on_poll(waited, max_wait), if given,
     is called after each poll (for a progress bar)."""
     headers = {"Authorization": f"Bearer {token}"}
-    put_response = WRITE_SESSION.put(
-        f"{url}/uploads/{upload_id}/raw/",
-        data={"wait_for_processing": False},
-        headers=headers,
-        files={"file": (filename, content, mime_type)},
-        timeout=REQUEST_TIMEOUT,
-    )
-    put_response.raise_for_status()
-    WRITE_SESSION.post(
-        f"{url}/uploads/{upload_id}/action/process", headers=headers, timeout=REQUEST_TIMEOUT
-    )
+    put_raw_file(url, token, upload_id, filename, content, mime_type)
+    request_processing(url, token, upload_id)
 
     waited = 0.0
     while waited < max_wait:

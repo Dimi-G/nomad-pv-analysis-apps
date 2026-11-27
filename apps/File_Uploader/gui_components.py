@@ -3,6 +3,7 @@ All ipywidgets code for File_Uploader: widget factories, callbacks,
 upload orchestration, and the user guide.
 """
 
+import html
 import json
 import logging
 import threading
@@ -10,24 +11,41 @@ from collections import defaultdict
 
 import ipywidgets as widgets
 from data_manager import (
-    MEASUREMENT_TYPES,
+    DEFAULT_TYPE,
+    NUMBERED_NAMES,
     TOKEN,
+    UPLOAD_TYPES,
     URL_API,
     ZIP_MIME_TYPE,
-    build_archives,
     categorize_files,
+    count_label,
+    default_type,
     extract_filenames_from_vuetify,
-    get_normalized_type,
     match_files_to_samples,
     natural_sort_key,
+    nomad_file_name,
+    original_name_for,
+    plan_uploads,
     read_file_from_widget,
+    resolve_targets,
+    split_files,
     split_json_by_sample,
     state,
     unavailable_files,
+    wait_for_processing,
+    write_planned_files,
 )
 from IPython.display import display
 
-from hysprint_utils.api_calls import get_upload_ids_for_samples, upload_raw_file_and_wait
+from hysprint_utils.api_calls import (
+    entries_not_ok,
+    get_upload_ids_by_sample,
+    list_upload_raw_files,
+    put_raw_file,
+    request_processing,
+    upload_progress,
+)
+from hysprint_utils.north import find_mounted_upload
 
 try:
     from ipyvuetify.extra import FileInput as _FileInput
@@ -77,8 +95,66 @@ def create_load_button():
 
 def create_upload_button():
     return widgets.Button(
-        description="Upload and process Data (not reversible)",
-        layout=widgets.Layout(width="800px", height="80px"),
+        description="Preview upload",
+        icon="eye",
+        layout=widgets.Layout(width="300px", height="50px"),
+    )
+
+
+def create_confirm_button():
+    return widgets.Button(
+        description="Confirm: write files and process (not reversible)",
+        button_style="danger",
+        layout=widgets.Layout(width="500px", height="50px"),
+    )
+
+
+def create_cancel_button():
+    return widgets.Button(description="Cancel", layout=widgets.Layout(width="120px", height="50px"))
+
+
+def create_label_field():
+    return widgets.Text(
+        value="",
+        placeholder="optional, e.g. t500h or 20261103_143000",
+        description="Label:",
+        layout=widgets.Layout(width="500px"),
+    )
+
+
+def label_help_text():
+    """What the label does and how files are named, under the label field."""
+    if NUMBERED_NAMES:
+        naming = (
+            "Files are named <code>sampleid.N_originalname_label.type.ext</code>, where N "
+            "continues after the sample's existing measurements, so nothing is overwritten. "
+            "For outdoor JV files a date written as YYYYMMDD_HHMMSS is read as the measurement "
+            "time, unless the original file name already contains one."
+        )
+    else:
+        naming = (
+            "Files are named <code>sampleid.originalname.type.ext</code>. A file whose name is "
+            "already in the upload is not uploaded again."
+        )
+    label = "Added to every file name in this upload. " if NUMBERED_NAMES else ""
+    return f"<small>{label}{naming}</small>"
+
+
+def create_split_checkbox():
+    return widgets.Checkbox(
+        value=False, description="Selected JV files contain multiple samples", indent=False
+    )
+
+
+def create_split_button():
+    return widgets.Button(
+        description="Split selected JV files",
+        button_style="warning",
+        tooltip=(
+            "Splits each selected JV text file into one file per sample (sample name in "
+            "metadata column 15, keys like 12_1). The parts replace it in the file list."
+        ),
+        layout=widgets.Layout(width="220px"),
     )
 
 
@@ -110,7 +186,7 @@ def create_file_selector():
 
 def create_measurement_type_dropdown():
     return widgets.Dropdown(
-        options=[""] + MEASUREMENT_TYPES,
+        options=[""] + UPLOAD_TYPES,
         value="",
         description="Override all types:",
         layout=widgets.Layout(width="400px", height="50px"),
@@ -149,10 +225,15 @@ def create_reset_assignments_button():
 OPEN_SAMPLE_BUTTON_COLOR = "#b4b4b4"
 
 
+def sample_button_text(sample_id, description):
+    return f"{sample_id} [{description}]"
+
+
 def create_sample_button(sample_id, description):
     return widgets.Button(
-        description=f"{sample_id} [{description}]",
-        layout=widgets.Layout(width="400px", height="40px"),
+        description=sample_button_text(sample_id, description),
+        tooltip=sample_button_text(sample_id, description),
+        layout=widgets.Layout(width="520px", height="40px"),
     )
 
 
@@ -174,10 +255,10 @@ def create_remove_button():
     )
 
 
-def create_file_type_dropdown_for_file(measurement_types, default_type="hy"):
+def create_file_type_dropdown_for_file(measurement_types, file_type=DEFAULT_TYPE):
     return widgets.Dropdown(
         options=measurement_types,
-        value=default_type,
+        value=file_type if file_type in measurement_types else DEFAULT_TYPE,
         description="",
         layout=widgets.Layout(width="90px", height="26px"),
     )
@@ -382,7 +463,7 @@ def on_file_input_change(
         already_assigned = {f for files in state.sample_files_dict.values() for f in files}
 
         recognized_files, unrecognized_files, files_with_dots = categorize_files(
-            regular_files, MEASUREMENT_TYPES
+            regular_files, UPLOAD_TYPES
         )
 
         for file_name in regular_files:
@@ -462,7 +543,7 @@ def on_file_input_change(
                     "<p><strong>The following files were not recognised by filename:</strong></p>"
                     "<p>Content-based detection may still identify some of these once they finish "
                     "loading; otherwise select the correct type: "
-                    "jv, eqe, mppt, sem, xrd, pes, nmr, trpl, trspv</p>"
+                    f"{', '.join(t for t in UPLOAD_TYPES if t != 'hy')}</p>"
                     "<ul style='max-height:150px;overflow-y:auto;'>"
                 )
                 for f in unrecognized_files:
@@ -564,27 +645,24 @@ def on_sample_button_first_click(
                 override_type = dropdown_all_files.value if dropdown_all_files.value else None
                 for file_name in state.sample_files_dict.get(sample_id, []):
                     if override_type:
-                        default_type = override_type
+                        start_type = override_type
                     else:
                         file_info = state.uploaded_files_data.get(file_name, {})
                         if file_info.get("is_json"):
                             # JSON mode is exclusively the JV-scan format (output
                             # always ends in ".jv.json") -- the file_name here is the
                             # sample ID, not the real filename, so it carries no "jv"
-                            # hint for get_normalized_type to find.
-                            default_type = "jv"
+                            # hint for default_type to find.
+                            start_type = "jv"
                         else:
-                            normalized = get_normalized_type(
-                                file_name, file_info.get("file_content")
-                            )
-                            default_type = normalized if normalized else "hy"
+                            start_type = default_type(file_name, file_info.get("file_content"))
                     if file_name not in state.file_type_dict[sample_id]:
-                        state.set_file_type(sample_id, file_name, default_type)
+                        state.set_file_type(sample_id, file_name, start_type)
                     if override_type:
                         state.set_file_type(sample_id, file_name, override_type)
 
                     dropdown = create_file_type_dropdown_for_file(
-                        MEASUREMENT_TYPES, state.file_type_dict[sample_id][file_name]
+                        UPLOAD_TYPES, state.file_type_dict[sample_id][file_name]
                     )
 
                     def make_observer(fname):
@@ -608,6 +686,9 @@ def on_sample_button_first_click(
             def update_sample_select_and_types():
                 sample_select.options = state.sample_files_dict[sample_id]
                 update_file_types()
+
+            # so a confirmed upload can take the written files out of this open panel
+            state.sample_refreshers[sample_id] = update_sample_select_and_types
 
             def on_override_change(change):
                 if change["type"] == "change" and change["name"] == "value":
@@ -747,95 +828,337 @@ def on_search_field_change(change, batch_ids_list, batch_ids):
     """Filter the batch selector based on the search field value."""
     if change["type"] == "change" and change["name"] == "value":
         term = change["new"].lower()
-        matches = batch_ids_list if not term else [d for d in batch_ids_list if term in d.lower()]
+        value = getattr(batch_ids, "value", ())
+        selected = tuple(value) if isinstance(value, tuple) else ()
+        matches = [d for d in batch_ids_list if not term or term in d.lower() or d in selected]
         batch_ids.options = sorted(matches, key=natural_sort_key)
+        if selected:
+            batch_ids.value = tuple(d for d in selected if d in batch_ids.options)
 
 
 # ---------------------------------------------------------------------------
-# Upload orchestration
+# Multi-sample JV split
 # ---------------------------------------------------------------------------
-def upload_files_for_samples(sample_files_dict, file_type_dict, uploaded_files_data, out_widget):
-    """Check the files, build per-upload ZIP archives and push them to NOMAD, reporting each
-    upload's outcome (a failed PUT or a processing failure is no longer "Done!")."""
-    with out_widget:
-        print("Preparing archives...")
+def on_split_click(checkbox, file_selector, out_widget):
+    """Return a click handler that splits the selected multi-sample JV files into one file
+    per sample; the parts replace them in the file list."""
 
-    # 1. never upload without files that are still reading or failed: they would be left out
-    missing = unavailable_files(sample_files_dict, uploaded_files_data, state.file_read_status)
-    if missing:
+    def handle_click(b):
+        if not checkbox.value:
+            with out_widget:
+                out_widget.clear_output()
+                print("Tick the multi-sample checkbox first, then click split.")
+            return
+        selected = list(file_selector.value)
+        if not selected:
+            with out_widget:
+                out_widget.clear_output()
+                print("Select one or more JV files in the file list first.")
+            return
+        parts, messages = split_files(selected, state.uploaded_files_data)
+        for source, new in parts.items():
+            state.uploaded_files_data.pop(source, None)
+            state.file_read_status.pop(source, None)
+            for key, data in new:
+                state.uploaded_files_data[key] = data
+                state.file_read_status[key] = "done"
+        if parts:
+            generated = [key for new in parts.values() for key, _ in new]
+            remaining = [f for f in file_selector.options if f not in parts]
+            file_selector.options = sorted(set(remaining + generated), key=natural_sort_key)
+            file_selector.value = ()
         with out_widget:
+            out_widget.clear_output()
+            if parts:
+                print(f"Split {len(parts)} file(s) into {sum(map(len, parts.values()))} file(s):")
+                for source, new in parts.items():
+                    print(f"  {source} -> {', '.join(key for key, _ in new)}")
+                print("Assign the parts to their samples as usual.")
+            for message in messages:
+                print(message)
+            if not parts and not messages:
+                print("No files were split.")
+
+    return handle_click
+
+
+# ---------------------------------------------------------------------------
+# Upload: preview, confirm, process
+# ---------------------------------------------------------------------------
+def resolve_sample_targets(sample_ids):
+    """resolve_targets() for these samples against the configured Oasis."""
+    sample_ids = list(sample_ids)
+    return resolve_targets(
+        sample_ids,
+        get_upload_ids_by_sample(URL_API, TOKEN, sample_ids),
+        find_mounted_upload,
+        lambda upload_id: list_upload_raw_files(URL_API, TOKEN, upload_id),
+    )
+
+
+def refresh_sample_counts(targets=None):
+    """Show each sample's measurement counts on its button (" · 2 JV, 1 MPP")."""
+    if not state.sample_buttons:
+        return
+    if targets is None:
+        try:
+            targets = resolve_sample_targets(state.sample_buttons)
+        except Exception as exc:  # noqa: BLE001 - the counts are a convenience
+            logger.warning("Could not count the existing measurements: %s", exc)
+            return
+    for sample_id, button in state.sample_buttons.items():
+        base = state.sample_base_descriptions.get(sample_id, button.description)
+        target = targets.get(sample_id, {"short": "unknown"})
+        button.description = base + count_label(sample_id, target)
+
+
+def _cell(text, colspan=1):
+    span = f" colspan='{colspan}'" if colspan > 1 else ""
+    return f"<td style='padding:2px 8px'{span}>{text}</td>"
+
+
+def _preview_table(rows, errors):
+    head = "".join(
+        f"<th style='text-align:left;padding:2px 8px'>{title}</th>"
+        for title in ("Sample", "File", "New name", "Note")
+    )
+    lines = ["<table style='border-collapse:collapse;font-size:0.9em'>", f"<tr>{head}</tr>"]
+    for row in rows:
+        via = "into the mounted folder" if row["target_mode"] == "folder" else "through the API"
+        if row["skip"]:
+            note = f"NOT uploaded: {html.escape(row['skip'])}"
+            style = " style='color:#d9534f'"
+        else:
+            number = f" #{row['index']}" if row["index"] else ""
+            note = (
+                f"{row['type'].upper()}{number} ({row['existing_before']} already attached), {via}"
+            )
+            style = ""
+        lines.append(
+            f"<tr{style}>{_cell(html.escape(row['sample_id']))}"
+            f"{_cell(html.escape(row['file_key']))}"
+            f"{_cell('<code>' + html.escape(row['new_name']) + '</code>')}{_cell(note)}</tr>"
+        )
+    for sample_id, file_key, reason in errors:
+        lines.append(
+            f"<tr style='color:#d9534f'>{_cell(html.escape(sample_id))}"
+            f"{_cell(html.escape(file_key))}"
+            f"{_cell('NOT uploaded: ' + html.escape(reason), colspan=2)}</tr>"
+        )
+    lines.append("</table>")
+    return "".join(lines)
+
+
+def preview_upload(label, out_widget, confirm_row):
+    """Work out the new file names, show them, and offer Confirm/Cancel. Nothing is written."""
+    state.pending_plan = []
+    state.pending_targets = {}
+    assigned = [(sid, key) for sid, keys in state.sample_files_dict.items() for key in keys]
+    with out_widget:
+        out_widget.clear_output()
+        if not assigned:
+            print("No files assigned to any sample yet.")
+            return
+        missing = unavailable_files(
+            state.sample_files_dict, state.uploaded_files_data, state.file_read_status
+        )
+        if missing:
             print(
-                f"Not uploading: {len(missing)} assigned file(s) are not loaded yet. "
-                "Wait for them to finish reading (or unassign them) and click Upload again:"
+                f"{len(missing)} assigned file(s) are not loaded yet. Wait for them to finish "
+                "reading (or unassign them) and preview again:"
             )
             for sample_id, file_name, reason in missing:
                 print(f"  {file_name} ({sample_id}): {reason}")
-        return
+            return
+        print("Checking the existing measurements...")
 
-    # 2. one query for every sample's upload, one ZIP per upload
-    sample_ids = [sample_id for sample_id, names in sample_files_dict.items() if names]
+    sample_ids = sorted({sid for sid, _ in assigned}, key=natural_sort_key)
     try:
-        upload_id_by_sample = get_upload_ids_for_samples(URL_API, TOKEN, sample_ids)
-    except Exception as exc:
+        targets = resolve_sample_targets(sample_ids)
+    except Exception as exc:  # noqa: BLE001 - shown to the user
         logger.exception("Looking up the uploads failed")
         with out_widget:
+            out_widget.clear_output()
             print(f"Could not look up the samples' uploads: {exc}")
         return
-    archives, no_upload = build_archives(
-        sample_files_dict, file_type_dict, uploaded_files_data, upload_id_by_sample
+
+    assignments, errors = [], []
+    for sample_id, key in assigned:
+        target = targets[sample_id]
+        if "files" not in target:
+            errors.append((sample_id, key, target["error"]))
+            continue
+        data = state.uploaded_files_data[key]
+        mtype = state.file_type_dict.get(sample_id, {}).get(key) or default_type(
+            key, data.get("file_content")
+        )
+        assignments.append(
+            {
+                "sample_id": sample_id,
+                "file_key": key,
+                "original": original_name_for(key, data, sample_id),
+                "type": mtype,
+                "fixed_name": nomad_file_name(sample_id, key, data, mtype),
+                "target_mode": target["mode"],
+            }
+        )
+    existing = {sid: t["files"] for sid, t in targets.items() if "files" in t}
+    rows = plan_uploads(assignments, existing, label.strip())
+    state.pending_plan = [row for row in rows if not row["skip"]]
+    state.pending_targets = targets
+
+    with out_widget:
+        out_widget.clear_output()
+        display(
+            widgets.HTML(
+                "<h4>Preview - nothing has been written yet</h4>" + _preview_table(rows, errors)
+            )
+        )
+        if state.pending_plan:
+            display(confirm_row)
+        else:
+            print("Nothing can be uploaded, see the reasons above.")
+
+
+def cancel_upload(out_widget):
+    state.pending_plan = []
+    state.pending_targets = {}
+    with out_widget:
+        out_widget.clear_output()
+        print("Upload cancelled - nothing was written.")
+
+
+def _report_entries_not_ok(upload_id, out_widget, limit=20):
+    try:
+        entries = entries_not_ok(URL_API, TOKEN, upload_id)
+    except Exception as exc:  # noqa: BLE001
+        with out_widget:
+            print(f"  Could not list the unfinished entries: {exc}")
+        return
+    with out_widget:
+        for mainfile, status in entries[:limit]:
+            print(f"  {status}: {mainfile}")
+        if len(entries) > limit:
+            print(f"  ... and {len(entries) - limit} more")
+
+
+def _process_upload(upload_id, mode, out_widget):
+    """Start processing (for files written into the folder; a PUT starts it itself) and wait
+    for it. True when it finished within the time limit."""
+    if mode == "folder":
+        response = request_processing(URL_API, TOKEN, upload_id)
+        if not response.ok:
+            with out_widget:
+                print(
+                    f"NOMAD refused to process upload {upload_id} ({response.status_code}): "
+                    f"{response.text[:300]}"
+                )
+                try:
+                    p = upload_progress(URL_API, TOKEN, upload_id)
+                    print(
+                        f"  Upload is {p['status']}: {p['message']} "
+                        f"({p['ok'] + p['failed']}/{p['total']} entries done)"
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
+                print(
+                    "  The new files are saved but not processed yet. Reprocess the upload from "
+                    "its NOMAD page once it is no longer running."
+                )
+            return False
+
+    status_line = widgets.HTML()
+    with out_widget:
+        display(status_line)
+
+    def on_status(elapsed, progress, error):
+        if error is not None:
+            status_line.value = (
+                f"<code>{upload_id}</code>: {elapsed} s, could not read the status, retrying "
+                f"({html.escape(str(error))[:150]})"
+            )
+            return
+        done = progress["ok"] + progress["failed"]
+        status_line.value = (
+            f"<code>{upload_id}</code>: {elapsed} s, {done}/{progress['total']} entries done, "
+            f"{progress['failed']} failed - {progress['status']}: "
+            f"{html.escape(str(progress['message']))}"
+        )
+
+    progress = wait_for_processing(
+        lambda: upload_progress(URL_API, TOKEN, upload_id), on_status=on_status
     )
-    if no_upload:
+    if progress is None:
         with out_widget:
             print(
-                f"No NOMAD entry found for sample(s) {', '.join(no_upload)}; "
-                "their files are not uploaded."
+                f"Stopped waiting for upload {upload_id}. It may still be processing in NOMAD. "
+                "Entries not finished:"
             )
-    if not archives:
-        with out_widget:
-            print("Nothing to upload.")
-        return
-
-    # Sized to the number of distinct uploads (not sample count -- many
-    # samples commonly share one upload_id), so the bar actually reaches 100%.
-    progress = widgets.FloatProgress(
-        value=0.0,
-        min=0.0,
-        max=float(len(archives)),
-        description="Uploading:",
-        bar_style="info",
-        orientation="horizontal",
-        layout=widgets.Layout(width="500px"),
-    )
+        _report_entries_not_ok(upload_id, out_widget)
+        return False
     with out_widget:
-        display(progress)
+        print(
+            f"Upload {upload_id}: {progress['status']}, {progress['ok']} entries ok, "
+            f"{progress['failed']} failed"
+        )
+        for error in progress["errors"]:
+            print(f"  {error}")
+    if progress["failed"]:
+        _report_entries_not_ok(upload_id, out_widget)
+    return True
 
-    failed = []
-    for i, (upload_id, zip_bytes) in enumerate(archives.items()):
-        base = float(i)
-        progress.value = base + 0.1  # ZIP ready, PUT about to start
 
-        def on_poll(waited, max_wait, base=base):
-            # asymptotic: advances at every poll, never reaches the next upload's share
-            progress.value = base + 0.1 + 0.85 * (1 - 0.5 ** (waited / 10))
+def confirm_upload(out_widget):
+    """Write the previewed files, take them off their samples, process the uploads and update
+    the counts on the sample buttons."""
+    plan, targets = state.pending_plan, state.pending_targets
+    state.pending_plan, state.pending_targets = [], {}
+    with out_widget:
+        out_widget.clear_output()
+        if not plan:
+            print("Nothing to upload - click Preview upload first.")
+            return
 
-        try:
-            upload_raw_file_and_wait(
-                URL_API, TOKEN, upload_id, "data.zip", zip_bytes, ZIP_MIME_TYPE, on_poll=on_poll
-            )
-            with out_widget:
-                print(f"Upload {upload_id}: processed.")
-        except Exception as exc:
-            logger.error("Upload to %s failed: %s", upload_id, exc)
-            failed.append(upload_id)
-            with out_widget:
-                print(f"Upload {upload_id} FAILED: {exc}")
-        progress.value = base + 1.0
+    contents = {
+        row["file_key"]: (state.uploaded_files_data.get(row["file_key"]) or {}).get("file_content")
+        for row in plan
+    }
+    written, failed, touched = write_planned_files(
+        plan,
+        contents,
+        targets,
+        lambda upload_id, data: put_raw_file(
+            URL_API, TOKEN, upload_id, "data.zip", data, ZIP_MIME_TYPE
+        ),
+    )
 
-    if failed:
-        progress.bar_style = "danger"
-        with out_widget:
-            print(f"{len(failed)} of {len(archives)} upload(s) failed. Check access and retry.")
-    else:
-        progress.bar_style = "success"
-        with out_widget:
-            print("Done!")
+    # Done with these assignments, so a second click cannot upload them again.
+    for row in written:
+        files = state.sample_files_dict.get(row["sample_id"], [])
+        if row["file_key"] in files:
+            files.remove(row["file_key"])
+        state.file_type_dict.get(row["sample_id"], {}).pop(row["file_key"], None)
+    for sample_id in {row["sample_id"] for row in written}:
+        refresher = state.sample_refreshers.get(sample_id)
+        if refresher is not None:
+            refresher()
+
+    with out_widget:
+        for row in written:
+            print(f"Written: {row['new_name']}")
+        for row, reason in failed:
+            print(f"Skipped {row['file_key']} ({row['sample_id']}): {reason}")
+
+    all_finished = True
+    for upload_id, mode in touched.items():
+        if not _process_upload(upload_id, mode, out_widget):
+            all_finished = False
+
+    with out_widget:
+        print(
+            "Upload processed."
+            if all_finished
+            else "Not all uploads finished processing - see the messages above."
+        )
+        print(f"Wrote {len(written)} file(s) into {len(touched)} upload(s).")
+    refresh_sample_counts()

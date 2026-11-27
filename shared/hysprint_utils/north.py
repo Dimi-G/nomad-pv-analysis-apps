@@ -45,6 +45,37 @@ def get_upload_id() -> str:
     return parts[index + 1]
 
 
+def uploads_mount_dir() -> str | None:
+    """Absolute path of the NORTH 'uploads' mount above the working directory, or None when
+    the notebook does not run inside one (local development, tests)."""
+    parts = _cwd_parts()
+    index = _uploads_index(parts)
+    if index is None:
+        return None
+    return "/" + "/".join(parts[: index + 1])
+
+
+def find_mounted_upload(upload_id: str, uploads_dir: str | None = None) -> str | None:
+    """The folder of upload upload_id under the uploads mount, or None.
+
+    NORTH mounts every upload the user may see as uploads/<upload name>-<upload_id> (or
+    uploads/<upload_id>). None when there is no mount (outside NORTH) or the upload is not
+    mounted (not shared with this user, or created after the tool was started).
+    """
+    root = uploads_dir or uploads_mount_dir()
+    if not root or not upload_id:
+        return None
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return None
+    for name in names:
+        path = os.path.join(root, name)
+        if name.endswith(upload_id) and os.path.isdir(path):
+            return path
+    return None
+
+
 def get_uploads_path() -> str:
     """'uploads/<upload_id>/.../<container>' for the current working directory.
 

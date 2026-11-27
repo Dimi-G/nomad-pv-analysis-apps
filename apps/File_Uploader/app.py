@@ -1,31 +1,44 @@
 """Main application orchestrator for File_Uploader."""
 
+import html
 import logging
 import time
 
 import ipywidgets as widgets
 from data_manager import TOKEN, URL_API, natural_sort_key, state
 from gui_components import (
+    cancel_upload,
+    confirm_upload,
     create_auto_match_button,
+    create_cancel_button,
+    create_confirm_button,
     create_file_count_display,
     create_file_input,
     create_file_selector,
     create_file_status_display,
+    create_label_field,
     create_load_button,
     create_measurement_type_dropdown,
     create_output_widgets,
     create_reset_assignments_button,
     create_sample_button,
     create_sample_output_area,
+    create_split_button,
+    create_split_checkbox,
     create_upload_button,
     create_upload_button_container,
+    label_help_text,
     on_auto_match_click,
     on_file_input_change,
     on_reset_assignments_click,
     on_sample_button_first_click,
     on_search_field_change,
     on_selection_change,
-    upload_files_for_samples,
+    on_split_click,
+    preview_upload,
+    refresh_sample_counts,
+    resolve_sample_targets,
+    sample_button_text,
 )
 from IPython.display import HTML, display
 
@@ -58,9 +71,10 @@ def _build_ui(batch_ids_list, get_ids_in_batch, get_sample_description):
     # below needs a search handler of its own. Two handlers made the app's unsorted one win.
     own_search = False
     try:
-        # One batch at a time: a single-choice list.
+        # Several batches at once (Ctrl/Shift-click); selected batches stay listed while
+        # searching.
         batch_selection_container = create_batch_selection(
-            URL_API, TOKEN, lambda selector: on_load_button_clicked(None), multiple=False
+            URL_API, TOKEN, lambda selector: on_load_button_clicked(None), multiple=True
         )
         # Remove the internal "Load Data" button from the container — we
         # display a separate load_button below to keep the layout consistent
@@ -77,9 +91,8 @@ def _build_ui(batch_ids_list, get_ids_in_batch, get_sample_description):
             layout=widgets.Layout(width="400px"),
         )
         own_search = True
-        _bids_fb = widgets.Select(
+        _bids_fb = widgets.SelectMultiple(
             options=sorted(batch_ids_list, key=natural_sort_key),
-            value=None,
             layout=widgets.Layout(width="400px", height="200px"),
         )
         batch_selection_container = widgets.VBox([_search_fb, _bids_fb])
@@ -87,6 +100,31 @@ def _build_ui(batch_ids_list, get_ids_in_batch, get_sample_description):
     # separate VBox, as placing a widget in two VBox parents confuses ipywidgets.
     search_field = batch_selection_container.children[0]
     batch_ids = batch_selection_container.children[1]
+    batch_hint = widgets.HTML(
+        "<small>Ctrl/Shift-click to select several batches. Selected batches stay in the list "
+        "while you search. Select all batches before Load Data: loading again clears the file "
+        "assignments.</small>"
+    )
+    label_field = create_label_field()
+    label_help = widgets.HTML(label_help_text())
+    confirm_button = create_confirm_button()
+    cancel_button = create_cancel_button()
+    confirm_row = widgets.HBox([confirm_button, cancel_button])
+    upload_controls = widgets.VBox([label_field, label_help, upload_and_process])
+    split_checkbox = create_split_checkbox()
+    split_button = create_split_button()
+    split_controls = widgets.VBox(
+        [
+            widgets.HTML(
+                "<div style='margin-top:10px'><b>Optional: multi-sample JV split</b>"
+                "<br><small>Select JV files in the list, tick the box, then split. The parts "
+                "replace them in the list. Expects the sample name in metadata column 15, keys "
+                "like 12_1, 12_2.</small></div>"
+            ),
+            split_checkbox,
+            split_button,
+        ]
+    )
 
     file_count_display = create_file_count_display()
     file_status_display = create_file_status_display()
@@ -114,12 +152,13 @@ def _build_ui(batch_ids_list, get_ids_in_batch, get_sample_description):
             reset_assignments_button,
             on_sample_button_first_click,
             upload_button_container,
-            upload_and_process,
+            upload_controls,
+            split_controls,
         )
 
     def on_upload_file(b):
         logger.debug("on_upload_file fired (upload_button id=%s)", id(upload_and_process))
-        _on_upload_file(upload_and_process, out2)
+        preview_upload(label_field.value, out2, confirm_row)
 
     def on_file_change(change):
         on_file_input_change(
@@ -134,6 +173,9 @@ def _build_ui(batch_ids_list, get_ids_in_batch, get_sample_description):
 
     load_button.on_click(on_load_button_clicked)
     upload_and_process.on_click(on_upload_file)
+    confirm_button.on_click(lambda b: confirm_upload(out2))
+    cancel_button.on_click(lambda b: cancel_upload(out2))
+    split_button.on_click(on_split_click(split_checkbox, file_selector, out2))
     auto_match_button.on_click(on_auto_match_click(file_selector, out2))
     reset_assignments_button.on_click(on_reset_assignments_click(file_selector, out2))
     file_input.observe(on_file_change, names="file_info")
@@ -146,6 +188,7 @@ def _build_ui(batch_ids_list, get_ids_in_batch, get_sample_description):
             [
                 manual_panel(__file__),
                 batch_selection_container,
+                batch_hint,
                 load_button,
                 out,
                 upload_button_container,
@@ -170,54 +213,85 @@ def _on_load_button_clicked(
     reset_assignments_button,
     on_sample_button_first_click_func,
     upload_button_container,
-    upload_and_process,
+    upload_controls,
+    split_controls,
 ):
-    """Handle load button click: fetch sample IDs and build the sample panel."""
+    """Handle load button click: fetch the samples of every selected batch and build the
+    sample panel, one header per batch."""
     try:
         out.clear_output()
         state.reset_upload()
 
-        selected_batch = batch_ids.value
-        if isinstance(selected_batch, tuple):
-            selected_batch = selected_batch[0] if selected_batch else None
-        if not selected_batch:
+        selected = batch_ids.value
+        selected_batches = list(selected) if isinstance(selected, tuple) else [selected]
+        selected_batches = [batch for batch in selected_batches if batch]
+        if not selected_batches:
             with out:
-                print("Please select a batch first.")
+                print("Select at least one batch first.")
             return
 
         with out:
-            print(f"Loading '{selected_batch}'…")
+            print(f"Loading {', '.join(selected_batches)}…")
 
-        try:
-            sample_ids = get_ids_in_batch(URL_API, TOKEN, [selected_batch])
-            logger.info("Loaded %d sample IDs for batch %s", len(sample_ids), selected_batch)
-        except AssertionError as exc:
-            logger.warning("Batch loading assertion failed: %s", exc)
+        samples_by_batch, failed_batches = {}, []
+        for batch in selected_batches:
+            try:
+                samples_by_batch[batch] = get_ids_in_batch(URL_API, TOKEN, [batch])
+            except AssertionError as exc:
+                logger.warning("Batch loading assertion failed for %s: %s", batch, exc)
+                failed_batches.append(batch)
+            except Exception as exc:
+                logger.exception("Unexpected error in get_ids_in_batch")
+                with out:
+                    out.clear_output()
+                    print(f"Error loading batch {batch}: {exc}")
+                return
+        if failed_batches:
             with out:
                 out.clear_output()
-                print(f"Batch loading failed: {exc}")
+                print(f"Batch loading failed for: {', '.join(failed_batches)}")
                 print(
                     "This usually means duplicate batch entries exist. "
                     "Remove duplicates and reload, or contact a data steward."
                 )
             return
-        except Exception as exc:
-            logger.exception("Unexpected error in get_ids_in_batch")
-            with out:
-                out.clear_output()
-                print(f"Error loading batch: {exc}")
-            return
 
+        # A sample can be in several selected batches (a batch and its sub-batch): list it once.
+        sample_ids = list(
+            dict.fromkeys(s for samples in samples_by_batch.values() for s in samples)
+        )
+        logger.info("Loaded %d sample IDs for %s", len(sample_ids), selected_batches)
         sample_descriptions = get_sample_description(URL_API, TOKEN, sample_ids)
         time.sleep(0.2)
+        try:
+            targets = resolve_sample_targets(sample_ids)
+        except Exception as exc:
+            logger.warning("Could not count the existing measurements: %s", exc)
+            targets = {}
 
         for sample_id in sample_ids:
             state.set_sample_files(sample_id, [])
 
-        for sample_id in sample_ids:
-            try:
+        listed = set()
+        for batch, samples in samples_by_batch.items():
+            unique = list(dict.fromkeys(samples))
+            new_samples = [s for s in unique if s not in listed]
+            listed.update(new_samples)
+            note = f"{len(new_samples)} sample(s)"
+            if len(new_samples) < len(unique):
+                note += f", {len(unique) - len(new_samples)} already listed above"
+            state.sample_id_buttons.append(
+                widgets.HTML(
+                    f"<b>{html.escape(batch)}</b> <small>({note})</small>",
+                    layout=widgets.Layout(flex="0 0 auto", margin="8px 0 2px 0"),
+                )
+            )
+            for sample_id in new_samples:
                 description = sample_descriptions.get(sample_id, "")
                 sample_button = create_sample_button(sample_id, description)
+                state.sample_base_descriptions[sample_id] = sample_button_text(
+                    sample_id, description
+                )
                 output_area = create_sample_output_area()
                 state.output_areas[sample_id] = output_area
                 state.sample_buttons[sample_id] = sample_button
@@ -234,9 +308,8 @@ def _on_load_button_clicked(
                         layout=widgets.Layout(flex="0 0 auto", margin="2px 0"),
                     )
                 )
-            except Exception:
-                logger.exception("Error creating button for %s", sample_id)
-                raise
+        if targets:
+            refresh_sample_counts(targets)
 
         left_panel = widgets.VBox(
             [
@@ -251,9 +324,14 @@ def _on_load_button_clicked(
                     "</div>"
                 ),
                 file_selector,
+                split_controls,
             ],
             layout=widgets.Layout(
-                width="530px", height="800px", padding="10px", border="1px solid #ddd", margin="5px"
+                width="530px",
+                min_height="800px",
+                padding="10px",
+                border="1px solid #ddd",
+                margin="5px",
             ),
         )
 
@@ -281,19 +359,10 @@ def _on_load_button_clicked(
 
         with upload_button_container:
             upload_button_container.clear_output()
-            display(upload_and_process)
+            display(upload_controls)
 
     except Exception as exc:
         logger.exception("Unhandled exception in _on_load_button_clicked")
         with out:
             out.clear_output()
             print(f"Unexpected error: {exc}")
-
-
-def _on_upload_file(upload_and_process, out2):
-    upload_files_for_samples(
-        state.sample_files_dict,
-        state.file_type_dict,
-        state.uploaded_files_data,
-        out2,
-    )

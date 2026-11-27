@@ -106,3 +106,77 @@ def test_failed_processing_and_a_stuck_upload_raise(http):
         api_calls.upload_raw_file_and_wait(
             "u", "t", "up1", "a", b"x", "m", poll_interval=1, max_wait=3
         )
+
+
+# ---------------------------------------------------------------------------
+# File Uploader helpers: all of a sample's uploads, raw listing, processing state
+# ---------------------------------------------------------------------------
+def test_every_upload_of_a_sample_is_found(monkeypatch):
+    def fake_query_all(url, token, endpoint, query, timeout=None):
+        return [
+            {"upload_id": "u1", "results": {"eln": {"lab_ids": ["S1"]}}},
+            {"upload_id": "u1", "results": {"eln": {"lab_ids": ["S1", "S2"]}}},
+            {"upload_id": "u2", "results": {"eln": {"lab_ids": ["S2"]}}},
+        ]
+
+    monkeypatch.setattr(api_calls, "query_all", fake_query_all)
+    found = api_calls.get_upload_ids_by_sample("https://x/api/v1", "tok", ["S1", "S2", "S3"])
+    assert found == {"S1": ["u1"], "S2": ["u1", "u2"], "S3": []}
+    assert api_calls.get_upload_ids_by_sample("https://x/api/v1", "tok", []) == {}
+
+
+def test_raw_listing_follows_pages_and_subfolders(http):
+    _put, _post, get = http
+
+    def listing(names, total):
+        return _ok(
+            {
+                "directory_metadata": {
+                    "content": [{"name": n, "is_file": not n.endswith("/")} for n in names]
+                },
+                "pagination": {"total": total},
+            }
+        )
+
+    def fake_get(url, params=None, **kwargs):
+        if url.endswith("/rawdir/") and params["page"] == 1:
+            return listing(["a.jv.txt", "b.jv.txt"], 3)
+        if url.endswith("/rawdir/") and params["page"] == 2:
+            response = listing(["sub/"], 3)
+            response.json.return_value["directory_metadata"]["content"] = [
+                {"name": "sub", "is_file": False}
+            ]
+            return response
+        if url.endswith("/rawdir/sub"):
+            return listing(["c.mpp.csv"], 1)
+        raise AssertionError(url)
+
+    get.side_effect = fake_get
+    files = api_calls.list_upload_raw_files("https://x/api/v1", "tok", "up1", page_size=2)
+    assert files == ["a.jv.txt", "b.jv.txt", "sub/c.mpp.csv"]
+
+
+def test_upload_progress_and_unfinished_entries(http):
+    _put, _post, get = http
+    get.side_effect = [
+        _ok(
+            {
+                "upload": {"process_running": False, "process_status": "SUCCESS", "errors": None},
+                "processing_successful": 4,
+                "processing_failed": 1,
+                "pagination": {"total": 5},
+            }
+        ),
+        _ok(
+            {
+                "data": [
+                    {"mainfile": "a.jv.txt", "process_status": "FAILURE"},
+                    {"mainfile": "b.jv.txt", "process_status": "SUCCESS"},
+                ]
+            }
+        ),
+    ]
+    progress = api_calls.upload_progress("https://x/api/v1", "tok", "up1")
+    assert progress["ok"] == 4 and progress["failed"] == 1 and progress["total"] == 5
+    assert progress["errors"] == [] and not progress["running"]
+    assert api_calls.entries_not_ok("https://x/api/v1", "tok", "up1") == [("a.jv.txt", "FAILURE")]

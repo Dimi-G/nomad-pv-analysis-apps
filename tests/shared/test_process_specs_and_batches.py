@@ -197,3 +197,16 @@ def test_a_failed_filter_is_asked_again_and_shows_the_http_status(monkeypatch):
     assert "(HTTP 502)" in status.value and button.description == "Show JV only"
     button.click()
     assert list(box.children[1].options) == ["HZB_2"] and len(answers) == 2
+
+
+def test_selected_batches_stay_listed_while_searching(monkeypatch):
+    box = _panel(monkeypatch)
+    search, selector = box.children[0], box.children[1]
+    selector.value = ("HZB_2",)
+    search.value = "other"
+    assert list(selector.options) == ["HZB_2", "Other_1"]
+    assert selector.value == ("HZB_2",)
+    selector.value = ("HZB_2", "Other_1")
+    search.value = "10"
+    assert list(selector.options) == ["HZB_2", "HZB_10", "Other_1"]
+    assert selector.value == ("HZB_2", "Other_1")

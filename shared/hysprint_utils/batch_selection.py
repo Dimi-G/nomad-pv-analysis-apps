@@ -72,7 +72,14 @@ def create_batch_selection(
 
     def show_search_matches():
         term = search_field.value.strip().lower()
-        batch_ids_selector.options = natsorted(d for d in shown["ids"] if term in d.lower())
+        # In a multiple-choice list the selected batches stay listed (and selected), so
+        # batches can be picked across several searches.
+        selected = tuple(batch_ids_selector.value) if multiple else ()
+        batch_ids_selector.options = natsorted(
+            d for d in shown["ids"] if term in d.lower() or d in selected
+        )
+        if selected:
+            batch_ids_selector.value = tuple(d for d in selected if d in batch_ids_selector.options)
 
     # Define search function
     def on_search_enter(change):
