@@ -20,7 +20,8 @@ The notebook holds a single command. All logic lives in the modules.
 
 The **Server** dropdown switches between NOMAD servers, listed in
 `config.py`. It defaults to the public central NOMAD (`nomad-lab.eu`), with
-the HZB Oasis as the other option. Each server carries a default scope (see
+the HZB SE Oasis as the other fixed option; when the app runs on another Oasis
+(e.g. Perseus), `add_own_oasis` lists that one too, from `hysprint_utils.config`. Each server carries a default scope (see
 below). A token authenticates across Oasis instances; central public data
 needs none, so if your Oasis token is not accepted on central the app just
 uses public data and says so quietly. The banner names who is logged in

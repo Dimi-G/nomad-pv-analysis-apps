@@ -65,6 +65,17 @@ the code.
 - `GUI_URL` and `gui_url_for(api_url)` replaced every "swap `/api/v1` for `/gui`" string
   operation (Entry_Auditor, JV-Analysis, MPPT_Analysis, auth_manager, the Excel guide link).
   - `derive_gui_url` knows the template-2.0 layout (`/backend/api/v1` → `/gui`).
+- `schema_entry_type("HySprint_SpinCoating")` gives the class of the configured schema
+  (`TFSC_General_SpinCoating`), or None when the schema has no such class
+  (`TFSC_GENERAL_CLASSES`).
+  - Apps keep the HySprint names as logical names and translate where they query NOMAD.
+    Global_analyzer does this in one wrapper per query function, and skips types the schema
+    lacks.
+  - Entry_Auditor builds its catalogue with `audit_catalog(schema)`.
+  - `schema_class_label` strips either prefix for display.
+- `LAB_NAME` (`HySprint` / `PERSEUS`, from the schema unless set) for titles and texts (Global_analyzer title and AI prompt).
+- PeroDatabase_downloader keeps its fixed source list and `add_own_oasis` adds the Oasis the
+  app runs on when it is another one.
 - `bootstrap.py` ignores a `NOMAD_CLIENT_URL` whose host is a container-network name and logs
   that at info, not warning, because it is the normal case on template-2.0 Oasis.
 - The branch defaults are Perseus. `tests/conftest.py` sets the SE values, so the upstream
@@ -132,6 +143,25 @@ the code.
   `nomad.client.parse` with the plugin (in nomad-distro-dev, with `NOMAD_CONFIG` excluding the
   other lab's batch parser), and record which columns the `map_*` functions read. This is how
   both Perseus_excel's dead options and the parser-read columns it lacked were found.
+- **Verify archive paths the same way.** For smart_databaser's autofill, a sheet with a unique
+  value in every column was parsed, and each value was looked up in the written entries (path
+  and unit factor). It found errors in the **HySprint catalogue** too, worth fixing upstream:
+  - `Solute {n} name` points at `solute.{i}.name`; the value is at `solute.{i}.chemical_2.name`.
+  - Cleaning `Solvent {n}` points at `cleaning.{i}.name`; it is at `cleaning.{i}.solvent_2.name`.
+  - Several `unit_verified: False` fields are stored in other units, so autofill writes
+    wrong numbers:
+    - viscosity in Pa·s (×1000 to mPa·s);
+    - solution and solvent volumes in ml (×1000 to µL);
+    - slot-die flow rate in ml/min;
+    - annealing time in s (÷60 to min);
+    - vacuum quenching and evaporation pressures in mbar (÷1000 to bar);
+    - ink reservoir pressure in mbar;
+    - GAVD gas flow pressure in bar;
+    - air knife gap in µm.
+  - Quality factor, step size, nozzle size and tooling factor are stored as text.
+
+  The Perseus catalogue has these corrections (tables near `build_perseus_processes`); the
+  HySprint one does not yet.
 - **The mapping's quirks shape the sheet:**
   - `get_value` takes the first listed key that exists, even if its cell is empty.
   - Spin coating reads at most four numbered steps, and records only one quenching per step.
@@ -209,19 +239,26 @@ is to merge them into one concept upstream:
 - File Uploader.
 - Excel creator: committed and verified with the tfsc parser locally; user test on Perseus
   pending.
+- Adapted, tested locally, not yet on Perseus:
+  - **Smart Databaser:** every Perseus column has a verified archive path and factor; unit
+    dropdowns; the four Perseus cleaning types; Lamination, Encapsulation and generic steps
+    recognised by class; the source batch's concentration unit is adopted.
+  - **Entry_Auditor:** tfsc-general catalogue.
+  - **Global_analyzer:** tfsc classes, Gravure/Screen/Sputtering/Lamination/Encapsulation
+    loaders, NORTH link, lab name.
+  - **PeroDatabase_downloader:** the Perseus Oasis is in the server list.
 
 ### Not adapted yet
 
-- Smart Databaser: it runs on the Perseus catalogue, but Perseus-only fields have no archive
-  paths, and its process-name logic is HySprint's.
-- Global_analyzer (about 89 `HySprint_*` names), LCC_Calculator, Entry_Auditor tabs vs the
-  Perseus Entry_variations.
+- LCC_Calculator; Entry_Auditor tabs vs the Perseus Entry_variations (corrections log,
+  duplicate batches, add co-author).
 - Sample_Overview and Upload_Checker: Perseus apps with no suite equivalent yet.
 - AbsPL, TRPL, XRD, NMR, SEM, ISA_Previewer, Electrochemical, XPS: no tfsc entry types.
 
 ### Open
 
-- Lab name setting, so app titles say PERSEUS.
+- `LAB_NAME` is used by Global_analyzer only so far; other app titles and the Excel guide still
+  have their own wording.
 - Content-based sub-batch rule.
 - `PROCESS_PASSES=2` of the old Perseus uploader not ported (one processing pass).
 

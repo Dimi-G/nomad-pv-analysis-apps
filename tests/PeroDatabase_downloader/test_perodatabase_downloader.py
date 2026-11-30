@@ -184,3 +184,33 @@ def test_an_extraction_above_the_cap_is_refused(monkeypatch):
     manager = _manager_with([{"data": [{"entry_id": "e"}], "pagination": {"total": 50}}])
     with pytest.raises(ValueError, match="Choose an entry type"):
         manager.run()
+
+
+# --- the server menu on another Oasis (Perseus) ----------------------------------------------
+
+
+def test_the_own_oasis_is_added_when_the_menu_lacks_it():
+    import config
+
+    servers = config.add_own_oasis(
+        config.SERVERS, "https://nomad-perseus.helmholtz-berlin.de", "/backend/api/v1", "PERSEUS"
+    )
+    assert servers["PERSEUS Oasis (nomad-perseus.helmholtz-berlin.de)"] == {
+        "url": "https://nomad-perseus.helmholtz-berlin.de/backend/api/v1",
+        "default_entry_type": "",
+    }
+    # The fixed sources stay.
+    assert "HZB SE Oasis (nomad-hzb-se.helmholtz-berlin.de)" in servers
+    assert "NOMAD central public (nomad-lab.eu)" in servers
+
+
+def test_the_own_oasis_is_not_listed_twice():
+    import config
+
+    servers = config.add_own_oasis(
+        config.SERVERS,
+        "https://nomad-hzb-se.helmholtz-berlin.de",
+        "/nomad-oasis/api/v1",
+        "HySprint",
+    )
+    assert len(servers) == len(config.SERVERS)

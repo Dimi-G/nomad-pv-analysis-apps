@@ -2701,3 +2701,81 @@ def test_fetch_batch_overview_without_samples_stops_after_the_lookup(monkeypatch
     assert overview.sample_ids == [] and overview.variation is None
     assert overview.entry_links == {}
     assert [c[0] for c in calls] == ["ids", "ids"]
+
+
+# --- other schemas: Perseus (nomad-tfsc-general) ---------------------------------------------
+
+
+def _recording_loader(monkeypatch, schema):
+    import data_loader
+
+    from hysprint_utils import config as hysprint_config
+
+    monkeypatch.setattr(
+        data_loader,
+        "schema_entry_type",
+        lambda name: hysprint_config.schema_entry_type(name, schema),
+    )
+    asked = []
+
+    def fake_get_all(url, token, sample_ids, eqe_type):
+        asked.append(eqe_type)
+        return {}
+
+    return HySprintDataLoader("http://x/api/v1", "t", fake_get_all), asked
+
+
+def test_the_loader_asks_for_the_tfsc_classes_on_perseus(monkeypatch):
+    loader, asked = _recording_loader(monkeypatch, "tfsc_general")
+    loader.load_spin_coating_data(["s1"], {})
+    loader.load_gravure_printing_data(["s1"], {})
+    loader.load_jv_measurement_data(["s1"], {})
+    assert asked == [
+        "TFSC_General_SpinCoating",
+        "TFSC_General_GravurePrinting",
+        "TFSC_General_JVmeasurement",
+    ]
+
+
+def test_types_perseus_lacks_are_not_queried(monkeypatch):
+    loader, asked = _recording_loader(monkeypatch, "tfsc_general")
+    assert loader.load_dip_coating_data(["s1"], {}) is None
+    assert loader.load_sem_data(["s1"], {}) is None
+    assert asked == []
+
+
+def test_the_loader_keeps_the_hysprint_classes_on_hysprint(monkeypatch):
+    loader, asked = _recording_loader(monkeypatch, "hysprint")
+    loader.load_spin_coating_data(["s1"], {})
+    assert asked == ["HySprint_SpinCoating"]
+
+
+@pytest.mark.parametrize(
+    ("display", "key"),
+    [
+        ("Gravure Printing", "gravure_printing"),
+        ("Screen Printing", "screen_printing"),
+        ("Inkjet Printing", "inkjet_printing"),
+        ("Sputtering", "sputtering"),
+        ("Encapsulation", "encapsulation"),
+    ],
+)
+def test_printing_methods_are_told_apart(display, key):
+    assert ProcessStepManager().map_display_to_measurement_type(display) == key
+
+
+def test_process_display_names_drop_the_tfsc_prefix():
+    psm = ProcessStepManager()
+    name = psm.create_display_name(
+        {"m_def": "nomad_tfsc_general.schema_packages.tfsc_general_package.TFSC_General_Lamination"}
+    )
+    assert "TFSC_General_" not in name
+    assert "Lamination" in name
+
+
+def test_the_doe_link_follows_the_api_path():
+    import utils
+
+    from hysprint_utils.config import API_ENDPOINT
+
+    assert utils.DOE_VOILA_PATH_TEMPLATE.startswith(API_ENDPOINT.split("/api/")[0] + "/north/")

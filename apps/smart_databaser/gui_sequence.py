@@ -9,8 +9,10 @@ import logging
 import ipywidgets as widgets
 from data_manager import (
     ATMOSPHERIC_CONFIG_KEY,
+    ATMOSPHERIC_OPTION,
     AVAILABLE_PROCESSES,
     BOOLEAN_CONFIG_FIELDS,
+    CHOICE_CONFIG_FIELDS,
     CONFIGURABLE_PROCESS_TYPES,
     NUMERIC_CONFIG_FIELDS,
     ExperimentState,
@@ -218,13 +220,16 @@ class _ProcessRow(widgets.VBox):
         process = self.process
         config = process.config
 
-        checkbox_keys = [ATMOSPHERIC_CONFIG_KEY]
-        self._sync_checkbox_control(
-            ATMOSPHERIC_CONFIG_KEY,
-            "Add Atmospheric Values",
-            "190px",
-            bool(config.get(ATMOSPHERIC_CONFIG_KEY, False)),
-        )
+        checkbox_keys = []
+        # Perseus processes have their own room/glovebox columns (process_specs).
+        if ATMOSPHERIC_OPTION:
+            checkbox_keys.append(ATMOSPHERIC_CONFIG_KEY)
+            self._sync_checkbox_control(
+                ATMOSPHERIC_CONFIG_KEY,
+                "Add Atmospheric Values",
+                "190px",
+                bool(config.get(ATMOSPHERIC_CONFIG_KEY, False)),
+            )
 
         numeric_keys: list[str] = []
         if process.process_type in CONFIGURABLE_PROCESS_TYPES:
@@ -232,6 +237,15 @@ class _ProcessRow(widgets.VBox):
                 if process.process_type not in applicable_types:
                     continue
                 self._sync_numeric_control(key, label, min_val, max_val, config.get(key, min_val))
+                numeric_keys.append(key)
+
+            for key, label, options, default, applicable_types in CHOICE_CONFIG_FIELDS:
+                if process.process_type not in applicable_types:
+                    continue
+                value = config.get(key, default)
+                self._sync_choice_control(
+                    key, label, options, value if value in options else default
+                )
                 numeric_keys.append(key)
 
             for key, label, applicable_types in BOOLEAN_CONFIG_FIELDS:
@@ -269,6 +283,27 @@ class _ProcessRow(widgets.VBox):
                 # rebuild_field_specs() PLUS a re-render of every row in the whole
                 # ProcessSequenceBuilder, not just this process.
                 continuous_update=False,
+            )
+
+            def _observer(change, k=key):
+                self._builder._on_config_change(self.process.sequence_index, k, change["new"])
+
+            widget.observe(_observer, names="value")
+            self._numeric_control_widgets[key] = widget
+            self._numeric_control_observers[key] = _observer
+            return
+        _sync_widget_value(widget, self._numeric_control_observers[key], value)
+
+    def _sync_choice_control(self, key: str, label: str, options: list, value: str) -> None:
+        """A dropdown setting (e.g. a concentration unit), kept with the number controls."""
+        widget = self._numeric_control_widgets.get(key)
+        if widget is None:
+            widget = widgets.Dropdown(
+                options=options,
+                value=value,
+                description=f"{label}:",
+                style={"description_width": "initial"},
+                layout=widgets.Layout(width="170px"),
             )
 
             def _observer(change, k=key):

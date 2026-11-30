@@ -28,6 +28,7 @@ from hysprint_utils.api_calls import (
     get_sample_description,
     get_sample_entry_links,
 )
+from hysprint_utils.config import schema_entry_type
 
 logger = logging.getLogger(__name__)
 
@@ -209,7 +210,17 @@ class HySprintDataLoader:
         """
         self.url = url
         self.token = token
-        self.get_all_data = get_all_data_func
+
+        # The loaders name HySprint classes ("HySprint_SpinCoating"); this Oasis's schema may
+        # call them otherwise (TFSC_General_SpinCoating on Perseus) or not have them at all,
+        # then there is nothing to fetch.
+        def get_all_data(url, token, sample_ids, eqe_type):
+            entry_type = schema_entry_type(eqe_type)
+            if entry_type is None:
+                return {}
+            return get_all_data_func(url, token, sample_ids, eqe_type=entry_type)
+
+        self.get_all_data = get_all_data
 
     # METADATA LOADERS
 
@@ -792,6 +803,38 @@ class HySprintDataLoader:
     ) -> Optional[pd.DataFrame]:
         """Load Laser Scribing metadata (generic loader)."""
         return self.load_generic_process_data(sample_ids, variation, "HySprint_LaserScribing")
+
+    # Processes only nomad-tfsc-general (Perseus) has; DataManager loads them only there.
+
+    def load_gravure_printing_data(
+        self, sample_ids: List[str], variation: Dict[str, str]
+    ) -> Optional[pd.DataFrame]:
+        """Load Gravure Printing metadata (generic loader)."""
+        return self.load_generic_process_data(sample_ids, variation, "HySprint_GravurePrinting")
+
+    def load_screen_printing_data(
+        self, sample_ids: List[str], variation: Dict[str, str]
+    ) -> Optional[pd.DataFrame]:
+        """Load Screen Printing metadata (generic loader)."""
+        return self.load_generic_process_data(sample_ids, variation, "HySprint_ScreenPrinting")
+
+    def load_sputtering_data(
+        self, sample_ids: List[str], variation: Dict[str, str]
+    ) -> Optional[pd.DataFrame]:
+        """Load Sputtering metadata (generic loader)."""
+        return self.load_generic_process_data(sample_ids, variation, "HySprint_Sputtering")
+
+    def load_lamination_data(
+        self, sample_ids: List[str], variation: Dict[str, str]
+    ) -> Optional[pd.DataFrame]:
+        """Load Lamination metadata (generic loader)."""
+        return self.load_generic_process_data(sample_ids, variation, "HySprint_Lamination")
+
+    def load_encapsulation_data(
+        self, sample_ids: List[str], variation: Dict[str, str]
+    ) -> Optional[pd.DataFrame]:
+        """Load Encapsulation metadata (generic loader)."""
+        return self.load_generic_process_data(sample_ids, variation, "HySprint_Encapsulation")
 
     def load_annealing_data(
         self, sample_ids: List[str], variation: Dict[str, str]

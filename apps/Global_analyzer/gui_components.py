@@ -13,6 +13,7 @@ from data_manager import MISSING_VALUE_MODES, RESULT_TYPE_LABELS
 from natsort import natsorted
 
 from hysprint_utils.api_calls import get_batch_ids_with_authors
+from hysprint_utils.config import LAB_NAME
 from hysprint_utils.manual import manual_panel
 from hysprint_utils.plotting_utils import WidgetFactory
 
@@ -1367,7 +1368,7 @@ class GUIManager:
         """Create the complete interface layout."""
         # Title
         title = widgets.HTML(
-            "<h1 style='text-align: center; color: #2E86AB;'>HySprint Data Analysis Tool</h1>"
+            f"<h1 style='text-align: center; color: #2E86AB;'>{LAB_NAME} Data Analysis Tool</h1>"
         )
 
         # Step 1: Batch Selection - full-width, collapsible (open by default)

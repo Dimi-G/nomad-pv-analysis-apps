@@ -16,12 +16,14 @@ import pandas as pd
 import requests
 from IPython.display import HTML, clear_output, display
 
+from hysprint_utils.config import LAB_NAME
+
 logger = logging.getLogger(__name__)
 
 
 # ── Fixed hidden preamble — prepended to first LLM call only, never shown in editor ──
-_HIDDEN_PREAMBLE = """You are an expert in photovoltaics and solar cell research at Helmholtz-Zentrum Berlin (HZB).
-You are analyzing perovskite solar cell fabrication and characterization data from the HySprint laboratory.
+_HIDDEN_PREAMBLE = f"""You are an expert in photovoltaics and solar cell research at Helmholtz-Zentrum Berlin (HZB).
+You are analyzing perovskite solar cell fabrication and characterization data from the {LAB_NAME} laboratory.
 
 DATA STRUCTURE:
 - Each sample is a solar cell substrate containing multiple pixels (individual cells).

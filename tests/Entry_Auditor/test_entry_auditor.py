@@ -1090,3 +1090,25 @@ def test_export_csv_starts_the_download_without_a_link(monkeypatch):
     assert output is tab.children[-1] and filename == "corrections.csv"
     assert mime_type == "text/csv" and "'=a" in content
     assert "<a " not in tab.children[-2].value
+
+
+# --- catalogue per schema (Perseus: nomad-tfsc-general) ---------------------------------------
+
+
+def test_the_hysprint_catalogue_is_unchanged():
+    catalog = dm.audit_catalog("hysprint")
+    assert catalog["Spin Coating"] == "HySprint_SpinCoating"
+    assert "Gravure Printing" not in catalog
+    assert list(catalog)[0] == "Batch"
+
+
+def test_the_tfsc_catalogue_has_the_tfsc_classes_only():
+    catalog = dm.audit_catalog("tfsc_general")
+    assert all(name.startswith("TFSC_General_") for name in catalog.values())
+    assert catalog["Spin Coating"] == "TFSC_General_SpinCoating"
+    assert catalog["Gravure Printing"] == "TFSC_General_GravurePrinting"
+    assert catalog["Sub-Batch"] == "TFSC_General_SubBatch"
+    for absent in ("Dip Coating", "Annealing", "Chemical", "Ink", "Basic Sample"):
+        assert absent not in catalog
+    assert list(catalog)[0] == "Batch"
+    assert list(catalog)[1:] == sorted(list(catalog)[1:])

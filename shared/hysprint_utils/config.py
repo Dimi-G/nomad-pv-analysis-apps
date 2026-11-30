@@ -126,3 +126,69 @@ ENTRY_TYPES: dict[str, str] = {
     key: setting(f"ENTRY_TYPE_{key.upper()}", value)
     for key, value in ENTRY_TYPE_SETS[SCHEMA].items()
 }
+
+# The lab name users see in app titles and texts ("HySprint" on HZB SE, "PERSEUS" on Perseus):
+# from the schema unless LAB_NAME is set.
+LAB_NAME: str = setting("LAB_NAME", {"hysprint": "HySprint", "tfsc_general": "PERSEUS"}[SCHEMA])
+
+
+# The entry classes of nomad-tfsc-general (tfsc_general_package.py), without their
+# "TFSC_General_" prefix. Apps that name schema classes directly ("HySprint_SpinCoating") pass
+# the HySprint name to schema_entry_type(), which gives the class of this Oasis's schema.
+# Update when nomad-tfsc-general gains a class.
+TFSC_GENERAL_CLASSES: frozenset[str] = frozenset(
+    {
+        "AtomicLayerDeposition",
+        "Batch",
+        "BladeCoating",
+        "Cleaning",
+        "Deposition",
+        "Encapsulation",
+        "EQEmeasurement",
+        "Evaporation",
+        "GravurePrinting",
+        "Inkjet_Printing",
+        "JVmeasurement",
+        "Lamination",
+        "LaserScribing",
+        "Measurement",
+        "Process",
+        "Sample",
+        "ScreenPrinting",
+        "SimpleMPPTracking",
+        "SlotDieCoating",
+        "SpinCoating",
+        "Sputtering",
+        "SubBatch",
+        "Substrate",
+        "VoilaNotebook",
+        "WetChemicalDepoistion",  # sic, the class name in nomad-tfsc-general
+    }
+)
+
+SCHEMA_CLASS_PREFIXES: dict[str, str] = {"hysprint": "HySprint_", "tfsc_general": "TFSC_General_"}
+
+
+def schema_entry_type(hysprint_name: str, schema: str | None = None) -> str | None:
+    """The entry class of this Oasis's schema for a HySprint class name, or None when the
+    schema has no such class (the caller then skips it: nothing to query).
+
+    "HySprint_SpinCoating" stays as it is on HySprint and becomes "TFSC_General_SpinCoating"
+    on tfsc-general; "HySprint_SEM" is None there. Names without the "HySprint_" prefix
+    (e.g. "baseclasses.BaseProcess") are returned unchanged."""
+    schema = schema or SCHEMA
+    if schema == "hysprint" or not hysprint_name.startswith("HySprint_"):
+        return hysprint_name
+    suffix = hysprint_name.removeprefix("HySprint_")
+    if schema == "tfsc_general":
+        return f"TFSC_General_{suffix}" if suffix in TFSC_GENERAL_CLASSES else None
+    raise ValueError(f"Unknown schema {schema!r}")
+
+
+def schema_class_label(class_name: str) -> str:
+    """A class name without this or any known schema prefix ("TFSC_General_SpinCoating" ->
+    "SpinCoating"), for display."""
+    for prefix in SCHEMA_CLASS_PREFIXES.values():
+        if class_name.startswith(prefix):
+            return class_name.removeprefix(prefix)
+    return class_name

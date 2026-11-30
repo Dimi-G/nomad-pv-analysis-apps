@@ -4,19 +4,20 @@
 
 Pull chosen fields out of many NOMAD entries at once and download them as one CSV table. The
 default is the public perovskite solar cell database on the central NOMAD, but any entry type on
-the HZB Oasis works as well. You choose the columns in the app; no code is needed. The app only
+the HZB SE Oasis, or on the Oasis the app runs on (for example Perseus), works as well. You choose the columns in the app; no code is needed. The app only
 reads from NOMAD.
 
 ## Data it needs
 
-Nothing to prepare. Public data on the central NOMAD needs no login. For the HZB Oasis your token
+Nothing to prepare. Public data on the central NOMAD needs no login. For an Oasis your token
 (`NOMAD_CLIENT_ACCESS_TOKEN`, set on the Oasis for you) is used, so the extraction includes the
 entries you may see. The token is never displayed.
 
 ## Step by step
 
 1. **Server.** The *Server* list switches between the central public NOMAD (`nomad-lab.eu`, the
-   default) and the HZB SE Oasis. The banner under it says who you are logged in as, or that you
+   default), the HZB SE Oasis and, when the app runs on another Oasis such as Perseus, that
+   Oasis too. The banner under it says who you are logged in as, or that you
    are using public data (no token, a token this server does not accept, or a server that could
    not be reached). Switching the server clears the earlier results and sets that server's
    default entry type.
@@ -66,7 +67,9 @@ entry, edit the file. More details for developers are in
 - Text from NOMAD that starts with `=`, `+`, `-` or `@` (and is not a number) gets an apostrophe in
   front in the CSV file, so a spreadsheet shows it as text instead of running it as a formula.
 - Reading each entry's archive takes time for large populations.
-- The Oasis in the server list is always the HZB SE Oasis, whichever Oasis the app runs on.
+- The server list always has the HZB SE Oasis, plus the Oasis the app runs on when that is
+  another one. A token of one Oasis may not be accepted by another; then that server's public
+  data is used.
 
 ## Contact
 

@@ -24,15 +24,22 @@ from IPython.display import display as ipy_display
 logger = logging.getLogger(__name__)
 
 try:
-    from hysprint_utils.config import URL_BASE
+    from hysprint_utils.config import API_ENDPOINT, URL_BASE, schema_class_label
 except ImportError:
     URL_BASE = "https://nomad-hzb-se.helmholtz-berlin.de"
+    API_ENDPOINT = "/nomad-oasis/api/v1"
     logger.warning("hysprint_utils.config not found; using hardcoded URL fallback")
+
+    def schema_class_label(class_name):
+        return class_name.removeprefix("HySprint_")
+
 
 from hysprint_utils.north import get_current_user, get_uploads_path  # noqa: E402, F401
 from hysprint_utils.table_utils import csv_safe  # noqa: E402
 
-DOE_VOILA_PATH_TEMPLATE = "/nomad-oasis/north/user/{user}/voila/voila/render"
+# NORTH sits next to the API: "/nomad-oasis/north/" on HZB SE, "/backend/north/" on a NOMAD 2.0
+# Oasis such as Perseus (same derivation as App_dashboard's OASIS_PREFIX).
+DOE_VOILA_PATH_TEMPLATE = API_ENDPOINT.split("/api/")[0] + "/north/user/{user}/voila/voila/render"
 DOE_APP_PATH = "DesignOfExperiments/DoE.ipynb"
 
 
@@ -207,7 +214,7 @@ class ProcessStepManager:
         elif "m_def" in step:
             process_type = step["m_def"].split(".")[-1]
 
-        process_type = process_type.replace("HySprint_", "")
+        process_type = schema_class_label(process_type)
 
         # Extract layer info first
         layer_info = self.extract_layer_info(step)
@@ -287,7 +294,13 @@ class ProcessStepManager:
         """Map display name to internal measurement type."""
         display_lower = display_name.lower()
 
+        # First match wins: the specific printing methods before the generic "printing".
         mapping = {
+            "gravure": "gravure_printing",
+            "screen": "screen_printing",
+            "sputter": "sputtering",
+            "lamination": "lamination",
+            "encapsulation": "encapsulation",
             "inkjet": "inkjet_printing",
             "printing": "inkjet_printing",
             "cleaning": "cleaning",

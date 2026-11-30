@@ -30,6 +30,7 @@ from utils import ProcessStepManager
 from utils import get_material_column as _get_material_column
 
 from hysprint_utils.api_calls import get_all_eqe
+from hysprint_utils.config import SCHEMA, schema_entry_type
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +84,15 @@ _PLOT_SUFFIXES = {
 def plot_suffix(result_type: str) -> str:
     """Suffix of a result type in the Plotting tab's parameter names, e.g. 'JV'."""
     return _PLOT_SUFFIXES.get(result_type, result_type.replace("_measurement", "").upper())
+
+
+def _get_all_of_type(url, token, sample_ids, hysprint_type):
+    """get_all_eqe for a measurement named by its HySprint class: the class of this Oasis's
+    schema is fetched, and nothing ({}) when the schema has no such class."""
+    entry_type = schema_entry_type(hysprint_type)
+    if entry_type is None:
+        return {}
+    return get_all_eqe(url, token, sample_ids, entry_type)
 
 
 MPP_RESULT_TYPES = ("mpp_tracking", "simple_mpp_tracking")
@@ -637,7 +647,7 @@ class DataManager:
             return None
 
         try:
-            data = get_all_eqe(
+            data = _get_all_of_type(
                 self.data_loader.url,
                 self.data_loader.token,
                 sample_ids,
@@ -691,6 +701,17 @@ class DataManager:
             "laser_scribing": self.data_loader.load_laser_scribing_data,
             "annealing": self.data_loader.load_annealing_data,
         }
+        if SCHEMA == "tfsc_general":
+            # Processes only nomad-tfsc-general (Perseus) has.
+            loader_methods.update(
+                {
+                    "gravure_printing": self.data_loader.load_gravure_printing_data,
+                    "screen_printing": self.data_loader.load_screen_printing_data,
+                    "sputtering": self.data_loader.load_sputtering_data,
+                    "lamination": self.data_loader.load_lamination_data,
+                    "encapsulation": self.data_loader.load_encapsulation_data,
+                }
+            )
 
         logger.debug("Loading metadata types (fast)...")
         for measurement_type, loader_func in loader_methods.items():
@@ -756,7 +777,7 @@ class DataManager:
             for measurement_key, measurement_type in measurement_types.items():
                 logger.debug("Attempting to load %s", measurement_key)
                 try:
-                    data = get_all_eqe(
+                    data = _get_all_of_type(
                         self.data_loader.url, self.data_loader.token, sample_ids, measurement_type
                     )
                     if data is not None and isinstance(data, dict) and data:

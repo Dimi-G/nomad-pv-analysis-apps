@@ -22,8 +22,10 @@ nomad-baseclasses' solar_cell_batch_mapping reads every column (Experiment Info'
 Batch, Subbatch and Sample make the Nomad ID). Optional blocks are offered only where the
 mapping of that process reads them; Perseus_excel also offered some it ignores.
 
-Fields the HySprint catalogue also has keep its archive "path" (copied from it); Perseus-only
-fields have none yet, so smart_databaser does not autofill them.
+Archive paths (for smart_databaser's autofill): fields the HySprint catalogue also has copy
+its "path"; the tables near build_perseus_processes add the missing ones and correct wrong
+ones, all verified by a parse round trip. A column named by its unit ("Solute {n}
+Concentration {unit}") has "unit_paths": one path (and factor) per unit.
 """
 
 import copy
@@ -558,7 +560,7 @@ def _deposition_processes(base):
         if name == "Evaporation":
             rows = [
                 ("Organic", True),
-                ("Sample holder width [mm]", "25"),
+                ("Sample holder width [mm]", 25),
                 ("Base pressure [bar]", 1e-6),
                 ("Pressure start [bar]", 5e-6),
                 ("Pressure end [bar]", 3e-6),
@@ -888,15 +890,204 @@ def _other_processes(base):
     }
 
 
+# ---------------------------------------------------------------------------
+# Archive paths (smart_databaser autofill)
+#
+# Verified on 2026-11-30 by round trip: a Perseus sheet with a unique value in every column
+# was parsed by nomad-tfsc-general (d713c88) with nomad-baseclasses (f37204e), and each value
+# was looked up in the entries the parser wrote. These tables set the paths the HySprint
+# catalogue lacks or has wrong, and "multiply" where the archive keeps another unit than the
+# column (sheet value = archive value * multiply). Every path of this catalogue was found
+# there, so all are marked unit_verified. Paths are relative to the process entry's data; on
+# Experiment Info, to {"sample": ..., "substrate": ...} (smart_databaser's source).
+# ---------------------------------------------------------------------------
+
+_SOLUTION = ["solution", 0, "solution_details"]
+_ATMOSPHERE_PATHS = {
+    "Room temperature [°C]": {"path": ["atmosphere", "temperature"]},
+    "Room/GB humidity [%]": {"path": ["atmosphere", "relative_humidity"]},
+    "GB oxygen level [ppm]": {"path": ["atmosphere", "start_oxygen_level_ppm"]},
+}
+_LAYER_PATHS = {
+    "Layer chemical ID": {"path": ["layer", 0, "layer_chemical_id"]},
+    "Layer thickness [nm]": {"path": ["layer", 0, "layer_thickness"]},
+    "Morphology": {"path": ["layer", 0, "layer_morphology"]},
+}
+
+
+def _concentration_paths(group):
+    """Per unit of the concentration column: the archive quantity map_solutions fills."""
+    base = [*_SOLUTION, group, "{i}"]
+    return {
+        "[mM]": {"path": [*base, "concentration_mol"], "multiply": 1e6},  # stored in mol/ml
+        "[mg/ml]": {"path": [*base, "concentration_mass"]},
+        "[wt%]": {"path": [*base, "concentration_mass"], "multiply": 0.1},  # mapped as 10 mg/ml
+        "[ul/ml]": {"path": [*base, "concentration_vol"]},
+    }
+
+
+_COATING_PATHS = {
+    **_LAYER_PATHS,
+    **_ATMOSPHERE_PATHS,
+    "Viscosity [mPa*s]": {"multiply": 1e3},  # stored in Pa*s
+    "Solution volume [uL]": {"multiply": 1e3},  # stored in ml
+    "Filter Material": {"path": [*_SOLUTION, "filtration", "filter_material"]},
+    "Filter Pore Size [um]": {"path": [*_SOLUTION, "filtration", "filter_pore_size"]},
+    "Annealing time [min]": {"multiply": 1 / 60},  # stored in s
+    "IR annealing power [W]": {"path": ["annealing", "power"]},
+    "IR annealing distance [mm]": {"path": ["annealing", "distance"]},
+    "Vacuum quenching pressure [bar]": {"multiply": 1e-3},  # stored in mbar
+    "Air knife gap [cm]": {"multiply": 1e-4},  # stored in um
+    "Drying gas temperature [°C]": {"path": ["quenching", "drying_gas_temperature"]},
+    "Heat transfer coefficient [W m^-2 K^-1]": {"path": ["quenching", "heat_transfer_coefficient"]},
+    "Gas flow pressure [mbar]": {"multiply": 1e3},  # stored in bar
+}
+_COATING_INDEXED_PATHS = {
+    "Solvent {n} volume [uL]": {"multiply": 1e3},  # stored in ml
+    "Solute {n} name": {"path": [*_SOLUTION, "solute", "{i}", "chemical_2", "name"]},
+    "Solute {n} Concentration {unit}": {"unit_paths": _concentration_paths("solute")},
+    "Additive {n} name": {"path": [*_SOLUTION, "additive", "{i}", "chemical_2", "name"]},
+    "Additive {n} Concentration {unit}": {"unit_paths": _concentration_paths("additive")},
+    "Additive {n} chemical ID": {"path": [*_SOLUTION, "additive", "{i}", "chemical_id"]},
+}
+_DEPOSITION_PATHS = {
+    **_LAYER_PATHS,
+    **_ATMOSPHERE_PATHS,
+    "Transmission [%]": {"path": ["layer", 0, "layer_transmission"]},
+}
+_PROCESS_PATHS = {
+    "Experiment Info": {
+        "Architecture": {"path": ["sample", "architecture"]},
+        "Is module": {"path": ["sample", "module_configuration", "is_module"]},
+        "Pixel connection": {"path": ["sample", "module_configuration", "pixel_connection"]},
+        "Module Active Area [cm^2]": {
+            "path": ["sample", "module_configuration", "module_active_area"]
+        },
+        "Module Dead Area [cm^2]": {"path": ["sample", "module_configuration", "module_dead_area"]},
+        "Module Geometrical Fill Factor": {
+            "path": ["sample", "module_configuration", "module_geometrical_fill_factor"]
+        },
+        "Module dimension after encapsulation": {
+            "path": ["sample", "module_configuration", "module_dimension_after_encapsulation"]
+        },
+        "TCO thickness [nm]": {"path": ["substrate", "substrate_properties", 0, "layer_thickness"]},
+    },
+    "Cleaning/Activation Corona": {
+        "Corona Time [s]": {"path": ["cleaning_corona", 0, "time"], "multiply": 60},  # minutes
+        "Corona Power [W]": {"path": ["cleaning_corona", 0, "power"]},
+    },
+    "Laser Scribing": {
+        "Patterning Step": {"path": ["patterning"]},
+        "Layout": {"path": ["layout"]},
+    },
+    "Slot Die Coating": {"Flow rate [ul/min]": {"multiply": 1e3}},  # stored in ml/min
+    "Inkjet Printing": {
+        "Droplet density [dpi]": {"path": ["properties", "drop_density"]},
+        "Ink reservoir pressure [bar]": {"multiply": 1e-3},  # stored in mbar
+    },
+    "Gravure Printing": {
+        "Coating Speed [m/min]": {"path": ["properties", "gp_coating_speed"]},
+        "Screen Ruling [lines/cm]": {"path": ["properties", "screen_ruling"]},
+        "R2R or S2S": {"path": ["properties", "gp_method"]},
+        "Forward or Reverse": {"path": ["properties", "gp_direction"]},
+        "Cell Type": {"path": ["properties", "cell_type"]},
+        "Ink Temperature [°C]": {"path": ["properties", "ink_temperature"]},
+    },
+    "Evaporation": {
+        "Base pressure [bar]": {"multiply": 1e-3},  # stored in mbar
+        "Pressure start [bar]": {"multiply": 1e-3},
+        "Pressure end [bar]": {"multiply": 1e-3},
+        "Drying Time [s]": {"path": ["layer", 0, "drying_time"]},
+    },
+    "Lamination": {
+        "Tool/GB name": {"path": ["location"]},
+        **{
+            label: {"path": ["settings", key]}
+            for label, key in (
+                ("Temperature [°C]", "temperature"),
+                ("Pressure [MPa]", "pressure"),
+                ("Force [N]", "force"),
+                ("Area [mm²]", "area"),
+                ("Time [s]", "time"),
+                ("Heat up time [s]", "heat_up_time"),
+                ("Cool down time [s]", "cool_down_time"),
+                ("Stamp Material", "stamp_material"),
+                ("Stamp Thickness [mm]", "stamp_thickness"),
+                ("Stamp Area [mm²]", "stamp_area"),
+            )
+        },
+    },
+    "Encapsulation": {
+        "Encapsulation Method": {"path": ["encapsulation_method"]},
+        "Sides Encapsulated": {"path": ["sides_encapsulated"]},
+        "Adhesive Application Method": {"path": ["adhesive_application", "method"]},
+        "Adhesive Name": {
+            "path": ["adhesive_application", "adhesive_layer_info", "layer_material_name"]
+        },
+        "Adhesive Thickness [um]": {
+            "path": ["adhesive_application", "adhesive_layer_info", "layer_thickness"],
+            "multiply": 1e-3,  # stored in nm
+        },
+        "Barrier Foil": {"path": ["barrier_lamination", "barrier_foil"]},
+        "Lamination Area [mm²]": {"path": ["barrier_lamination", "area"]},
+        "Lamination Pressure [MPa]": {"path": ["barrier_lamination", "pressure"]},
+        "Lamination Temperature [°C]": {"path": ["barrier_lamination", "temperature"]},
+        "Curing Lamp Details": {"path": ["curing", "lamp_details"]},
+        "Curing Wavelength [nm]": {"path": ["curing", "wavelength"]},
+        "Curing Intensity [mW/cm²]": {"path": ["curing", "intensity"]},
+        "Curing Exposure Time [s]": {"path": ["curing", "exposure_time"]},
+        "Curing Distance [mm]": {"path": ["curing", "distance"]},
+        "Curing Atmosphere": {"path": ["curing", "atmosphere"]},
+    },
+}
+_INDEXED_PATHS = {
+    "Wet Cleaning": {"Solvent {n}": {"path": ["cleaning", "{i}", "solvent_2", "name"]}},
+}
+_CLEANING_PATHS = {"Tool/GB name": {"path": ["location"]}}
+
+
+def _path_tables(name, spec):
+    """(plain-field table, indexed-field table) of archive paths for one process."""
+    plain, indexed = {}, {}
+    if name in COATING_PROCESSES:
+        plain.update(_COATING_PATHS)
+        indexed.update(_COATING_INDEXED_PATHS)
+    if name in DEPOSITION_PROCESSES:
+        plain.update(_DEPOSITION_PATHS)
+    if spec["meta"].get("family") == "cleaning":
+        plain.update(_CLEANING_PATHS)
+    plain.update(_PROCESS_PATHS.get(name, {}))
+    indexed.update(_INDEXED_PATHS.get(name, {}))
+    return plain, indexed
+
+
+def _apply_archive_paths(processes):
+    for name, spec in processes.items():
+        plain, indexed = _path_tables(name, spec)
+        blocks = [spec.get("fields", {}), *spec.get("optional", {}).values()]
+        for block in blocks:
+            for label, field in block.items():
+                field.update(plain.get(label, {}))
+                if "path" in field or "paths" in field:
+                    field["unit_verified"] = True
+        for entries in spec.get("indexed", {}).values():
+            for entry in entries:
+                entry.update(indexed.get(entry["excel_key"], {}))
+                if "path" in entry or "unit_paths" in entry:
+                    entry["unit_verified"] = True
+    return processes
+
+
 def build_perseus_processes(base):
     """The Perseus catalogue, built on `base`, the HySprint catalogue (process_specs's
-    PROCESSES), whose archive paths the shared fields reuse."""
+    PROCESSES), whose archive paths the shared fields reuse (corrected where the round trip
+    above found them wrong)."""
     processes = {"Experiment Info": _experiment_info(base)}
     processes.update(_cleaning_processes(base))
     processes.update(_coating_processes(base))
     processes.update(_deposition_processes(base))
     processes.update(_other_processes(base))
-    return processes
+    return _apply_archive_paths(processes)
 
 
 # ---------------------------------------------------------------------------

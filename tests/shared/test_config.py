@@ -159,3 +159,51 @@ def test_single_entry_type_can_be_overridden(load_config):
 def test_unknown_schema_is_an_error(load_config):
     with pytest.raises(ValueError, match="Unknown SCHEMA"):
         load_config(PERSEUS_SCHEMA="tfsc")
+
+
+# --- schema_entry_type: HySprint class names on another schema ------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("HySprint_SpinCoating", "TFSC_General_SpinCoating"),
+        ("HySprint_Inkjet_Printing", "TFSC_General_Inkjet_Printing"),
+        ("HySprint_JVmeasurement", "TFSC_General_JVmeasurement"),
+        ("HySprint_Process", "TFSC_General_Process"),
+        ("HySprint_SEM", None),
+        ("HySprint_DipCoating", None),
+        ("HySprint_Annealing", None),
+        ("baseclasses.BaseProcess", "baseclasses.BaseProcess"),
+    ],
+)
+def test_schema_entry_type_on_tfsc_general(name, expected):
+    assert config_module.schema_entry_type(name, "tfsc_general") == expected
+
+
+def test_schema_entry_type_keeps_hysprint_names_on_hysprint():
+    assert config_module.schema_entry_type("HySprint_SEM", "hysprint") == "HySprint_SEM"
+    assert config_module.schema_entry_type("HySprint_GravurePrinting", "hysprint") == (
+        "HySprint_GravurePrinting"
+    )
+
+
+def test_schema_entry_type_follows_the_schema_setting(load_config):
+    config = load_config(PERSEUS_SCHEMA="tfsc_general")
+    assert config.schema_entry_type("HySprint_Cleaning") == "TFSC_General_Cleaning"
+    config = load_config(PERSEUS_SCHEMA="hysprint")
+    assert config.schema_entry_type("HySprint_Cleaning") == "HySprint_Cleaning"
+
+
+def test_the_tfsc_entry_types_are_tfsc_classes():
+    """ENTRY_TYPES of tfsc_general name classes the schema has."""
+    prefix = "TFSC_General_"
+    for name in config_module.ENTRY_TYPE_SETS["tfsc_general"].values():
+        if name.startswith(prefix):
+            assert name.removeprefix(prefix) in config_module.TFSC_GENERAL_CLASSES
+
+
+def test_schema_class_label_strips_either_prefix():
+    assert config_module.schema_class_label("TFSC_General_SpinCoating") == "SpinCoating"
+    assert config_module.schema_class_label("HySprint_SpinCoating") == "SpinCoating"
+    assert config_module.schema_class_label("Other") == "Other"

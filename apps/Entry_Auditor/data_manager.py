@@ -22,7 +22,7 @@ import yaml
 from pydantic import BaseModel
 
 from hysprint_utils.api_calls import get_sample_entry_links, query_all
-from hysprint_utils.config import ENTRY_TYPES, gui_url_for
+from hysprint_utils.config import ENTRY_TYPES, SCHEMA, gui_url_for, schema_entry_type
 from hysprint_utils.consistency import (
     DEFAULT_EXCLUDE_COLUMNS,
     get_string_columns,
@@ -50,7 +50,7 @@ URL_API = URL_BASE + API_ENDPOINT
 # ported here.
 # ---------------------------------------------------------------------------
 
-ENTRY_TYPES_TO_AUDIT: dict[str, str] = {
+_HYSPRINT_ENTRY_TYPES_TO_AUDIT: dict[str, str] = {
     "Batch": "HySprint_Batch",
     "Basic Sample": "HySprint_BasicSample",
     "ALD": "HySprint_AtomicLayerDeposition",
@@ -76,6 +76,36 @@ ENTRY_TYPES_TO_AUDIT: dict[str, str] = {
     "Storage": "HySprint_Storage",
     "Substrate": "HySprint_Substrate",
 }
+
+# Types only nomad-tfsc-general (Perseus) has, under the HySprint-style name that
+# schema_entry_type translates. Not audited on HySprint, which has no such classes.
+_TFSC_ONLY_ENTRY_TYPES_TO_AUDIT: dict[str, str] = {
+    "Sub-Batch": "HySprint_SubBatch",
+    "Gravure Printing": "HySprint_GravurePrinting",
+    "Screen Printing": "HySprint_ScreenPrinting",
+    "Sputtering": "HySprint_Sputtering",
+    "Lamination": "HySprint_Lamination",
+    "Encapsulation": "HySprint_Encapsulation",
+}
+
+
+def audit_catalog(schema: str = SCHEMA) -> dict[str, str]:
+    """{label: entry type} to audit on an Oasis with this schema: the HySprint catalogue
+    as it is, or on tfsc-general the classes that schema has (HySprint names translated by
+    schema_entry_type, those it lacks left out) plus its own, sorted by label with Batch
+    first."""
+    if schema == "hysprint":
+        return dict(_HYSPRINT_ENTRY_TYPES_TO_AUDIT)
+    names = {**_HYSPRINT_ENTRY_TYPES_TO_AUDIT, **_TFSC_ONLY_ENTRY_TYPES_TO_AUDIT}
+    translated = {label: schema_entry_type(name, schema) for label, name in names.items()}
+    labels = sorted(
+        (label for label, name in translated.items() if name),
+        key=lambda label: (label != "Batch", label),
+    )
+    return {label: translated[label] for label in labels}
+
+
+ENTRY_TYPES_TO_AUDIT: dict[str, str] = audit_catalog()
 
 # App-local noise filters for auditable_columns, applied on top of
 # hysprint_utils.consistency.get_string_columns/DEFAULT_EXCLUDE_COLUMNS (not a shared-

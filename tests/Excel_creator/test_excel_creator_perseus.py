@@ -224,16 +224,65 @@ def test_no_process_has_a_column_twice_with_every_option_on():
         assert len(columns) == len(set(columns)), name
 
 
-def test_shared_fields_keep_their_archive_paths_for_smart_databaser():
+def test_archive_paths_come_from_the_hysprint_catalogue_or_the_verified_tables():
     assert PERSEUS["Spin Coating"]["fields"]["Material name"]["path"] == [
         "layer",
         0,
         "layer_material_name",
     ]
-    assert "path" not in PERSEUS["Gravure Printing"]["fields"]["Coating Speed [m/min]"]
-    # Columns named by their unit have no single archive quantity.
-    solutes = PERSEUS["Spin Coating"]["indexed"]["solutes"]
-    assert all("path" not in e for e in solutes if "{unit}" in e["excel_key"])
+    assert PERSEUS["Gravure Printing"]["fields"]["Coating Speed [m/min]"]["path"] == [
+        "properties",
+        "gp_coating_speed",
+    ]
+    # Corrected where the HySprint catalogue is wrong (found by the parse round trip).
+    solutes = {e["excel_key"]: e for e in PERSEUS["Spin Coating"]["indexed"]["solutes"]}
+    assert solutes["Solute {n} name"]["path"][-2:] == ["chemical_2", "name"]
+    wet = {e["excel_key"]: e for e in PERSEUS["Wet Cleaning"]["indexed"]["solvents"]}
+    assert wet["Solvent {n}"]["path"] == ["cleaning", "{i}", "solvent_2", "name"]
+    # Unit conversions the archive needs.
+    assert PERSEUS["Spin Coating"]["fields"]["Viscosity [mPa*s]"]["multiply"] == 1e3
+    # Columns named by their unit have one path per unit.
+    concentration = solutes["Solute {n} Concentration {unit}"]
+    assert "path" not in concentration
+    assert set(concentration["unit_paths"]) == {"[mM]", "[mg/ml]", "[wt%]", "[ul/ml]"}
+
+
+def test_every_perseus_path_is_marked_verified():
+    for name, spec in PERSEUS.items():
+        for block in [spec.get("fields", {}), *spec.get("optional", {}).values()]:
+            for label, field in block.items():
+                if "path" in field or "paths" in field:
+                    assert field.get("unit_verified") is True, (name, label)
+
+
+def test_the_path_tables_name_only_columns_the_catalogue_has():
+    """A typo in a table label would silently leave the column without a path."""
+    from hysprint_utils import process_specs_perseus as psp
+
+    for name, spec in PERSEUS.items():
+        plain, indexed = psp._path_tables(name, spec)
+        labels = set(spec.get("fields", {}))
+        for block in spec.get("optional", {}).values():
+            labels |= set(block)
+        keys = {e["excel_key"] for entries in spec.get("indexed", {}).values() for e in entries}
+        process_specific = psp._PROCESS_PATHS.get(name, {})
+        assert set(process_specific) <= labels, (name, set(process_specific) - labels)
+        assert set(psp._INDEXED_PATHS.get(name, {})) <= keys, name
+
+
+def test_unit_columns_get_their_paths_and_factors():
+    paths = process_specs.build_field_paths(PERSEUS)["Spin Coating"]
+    factors = process_specs.build_field_value_multipliers(PERSEUS)["Spin Coating"]
+    assert paths["Solute 2 Concentration [mM]"][0] == [
+        ["solution", 0, "solution_details", "solute", 1, "concentration_mol"]
+    ]
+    assert factors["Solute 2 Concentration [mM]"] == 1e6
+    assert factors["Additive 1 Concentration [wt%]"] == 0.1
+    assert "Additive 1 Concentration [mg/ml]" not in factors
+    assert process_specs.build_unit_config_keys(PERSEUS)["Spin Coating"] == {
+        "solute_conc_unit": "Solute {n} Concentration {unit}",
+        "additive_conc_unit": "Additive {n} Concentration {unit}",
+    }
 
 
 def test_smart_databaser_lookups_build_from_the_perseus_catalogue():

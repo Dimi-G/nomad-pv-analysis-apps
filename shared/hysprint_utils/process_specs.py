@@ -1551,6 +1551,14 @@ def build_field_paths(
         for group_key, group in spec.get("indexed", {}).items():
             for entry in group:
                 start, end = entry.get("mapping_range", (1, _group_mapping_end(spec, group_key)))
+                # A column named by its unit (Perseus "Solute {n} Concentration {unit}"): one
+                # archive path per unit.
+                for unit, unit_spec in entry.get("unit_paths", {}).items():
+                    for n in range(start, end + 1):
+                        field_paths[entry["excel_key"].format(n=n, unit=unit)] = (
+                            [_resolve_indexed_path(unit_spec["path"], n - 1)],
+                            entry.get("unit_verified", True),
+                        )
                 templates = entry.get("path_templates") or (
                     [entry["path"]] if "path" in entry else None
                 )
@@ -1608,6 +1616,16 @@ def build_field_value_multipliers(processes: dict | None = None) -> dict[str, di
                     multipliers[key] = field_spec["multiply"]
         for group_key, group in spec.get("indexed", {}).items():
             for entry in group:
+                for unit, unit_spec in entry.get("unit_paths", {}).items():
+                    if "multiply" not in unit_spec:
+                        continue
+                    start, end = entry.get(
+                        "mapping_range", (1, _group_mapping_end(spec, group_key))
+                    )
+                    for n in range(start, end + 1):
+                        multipliers[entry["excel_key"].format(n=n, unit=unit)] = unit_spec[
+                            "multiply"
+                        ]
                 if "multiply" not in entry:
                     continue
                 start, end = entry.get("mapping_range", (1, _group_mapping_end(spec, group_key)))
@@ -1720,3 +1738,33 @@ def build_boolean_config_fields() -> list[tuple[str, str, set[str]]]:
         for key, label in spec["meta"]["boolean_config"]:
             grouped.setdefault((key, label), set()).add(process_type)
     return [(key, label, types) for (key, label), types in grouped.items()]
+
+
+def build_choice_config_fields() -> list[tuple[str, str, list, str, set[str]]]:
+    """[(config_key, label, options, default, applicable_process_types), ...]: the dropdown
+    settings of the catalogue (meta "choice_config", e.g. Perseus concentration units)."""
+    grouped: dict[tuple, set[str]] = {}
+    for process_type, spec in PROCESSES.items():
+        for key, label, options, default in spec["meta"].get("choice_config", []):
+            grouped.setdefault((key, label, tuple(options), default), set()).add(process_type)
+    return [
+        (key, label, list(options), default, types)
+        for (key, label, options, default), types in grouped.items()
+    ]
+
+
+def build_unit_config_keys(processes: dict | None = None) -> dict[str, dict[str, str]]:
+    """{process_type: {choice config_key: excel_key_template}} for the columns named by a
+    unit chosen in the config ("solute_conc_unit" -> "Solute {n} Concentration {unit}"), so
+    smart_databaser can pick the unit a source batch's values are stored in."""
+    result: dict[str, dict[str, str]] = {}
+    for process_type, spec in (processes if processes is not None else PROCESSES).items():
+        mapping = {
+            entry["unit_config"]: entry["excel_key"]
+            for group in spec.get("indexed", {}).values()
+            for entry in group
+            if entry.get("unit_config") and entry.get("unit_paths")
+        }
+        if mapping:
+            result[process_type] = mapping
+    return result

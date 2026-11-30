@@ -29,6 +29,25 @@ SERVERS = {
         "default_entry_type": "",
     },
 }
+
+
+def add_own_oasis(servers, url_base, api_endpoint, lab_name):
+    """servers plus the Oasis this app runs on, when the menu does not list it yet (e.g. the
+    Perseus Oasis), so its own data can be downloaded too. The fixed entries stay as they
+    are."""
+    url = url_base.rstrip("/") + api_endpoint
+    if any(server["url"].rstrip("/") == url.rstrip("/") for server in servers.values()):
+        return dict(servers)
+    host = url_base.split("://", 1)[-1].rstrip("/")
+    return {**servers, f"{lab_name} Oasis ({host})": {"url": url, "default_entry_type": ""}}
+
+
+try:
+    from hysprint_utils.config import API_ENDPOINT, LAB_NAME, URL_BASE
+
+    SERVERS = add_own_oasis(SERVERS, URL_BASE, API_ENDPOINT, LAB_NAME)
+except ImportError:  # running without the shared package: the fixed menu only
+    pass
 DEFAULT_SERVER_LABEL = "NOMAD central public (nomad-lab.eu)"
 NOMAD_API_URL = SERVERS[DEFAULT_SERVER_LABEL]["url"]
 

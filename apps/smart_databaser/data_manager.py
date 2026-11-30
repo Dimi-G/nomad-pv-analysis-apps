@@ -33,9 +33,12 @@ from hysprint_utils.config import ID_PREFIX
 from hysprint_utils.process_specs import (
     ATMOSPHERIC_CONFIG_KEY,  # noqa: F401 (re-exported for gui_components)
     ATMOSPHERIC_FIELDS,
+    ATMOSPHERIC_OPTION,
     AVAILABLE_PROCESSES,
+    SHEET_PROFILE,
     build_boolean_config_fields,
     build_boolean_config_probes,
+    build_choice_config_fields,
     build_configurable_process_types,
     build_default_config_by_process_type,
     build_field_paths,
@@ -44,6 +47,7 @@ from hysprint_utils.process_specs import (
     build_material_gated_process_types,
     build_numeric_config_fields,
     build_quenching_field_kinds,
+    build_unit_config_keys,
 )
 
 logger = logging.getLogger(__name__)
@@ -104,6 +108,14 @@ NUMERIC_CONFIG_FIELDS = build_numeric_config_fields()
 # (config_key, label, applicable process types). "add_atmospheric" applies to every real
 # process (not Experiment Info, which never appears in ExperimentState.process_sequence).
 BOOLEAN_CONFIG_FIELDS = build_boolean_config_fields()
+
+# Dropdown settings (Perseus: the solute and additive concentration units), same shape plus
+# options and default: [(config_key, label, options, default, applicable_types), ...].
+CHOICE_CONFIG_FIELDS = build_choice_config_fields()
+
+# Process-type -> {unit config_key: excel_key_template} (Perseus concentration units), used
+# by infer_config_from_source_step to choose the unit the source batch's values are in.
+UNIT_CONFIG_KEYS: dict[str, dict[str, str]] = build_unit_config_keys()
 
 # {process_type: {config_key: Excel field keys}} whose presence on a source archive step implies
 # that optional block was actually used there - probed by infer_config_from_source_step so a
@@ -592,7 +604,7 @@ def infer_config_from_source_step(process_type: str, step: dict) -> dict:
     source with 2 solvents but a target still configured for 1, or a source with real
     Anti solvent data but the target's "Antisolvent" checkbox still unchecked)."""
     field_paths = PROCESS_TYPE_FIELD_PATHS.get(process_type, {})
-    inferred: dict[str, int] = {}
+    inferred: dict[str, int | str] = {}
     for config_key, excel_key_template in INDEXED_CONFIG_KEYS.get(process_type, {}).items():
         count = 0
         n = 1
@@ -612,8 +624,19 @@ def infer_config_from_source_step(process_type: str, step: dict) -> dict:
             if path_info is not None and _get_path_any(step, path_info[0]) is not None:
                 inferred[config_key] = True
                 break
+    # A unit-named column (Perseus concentrations): the first unit, in the order the dropdown
+    # offers them, that has a value for the first solute/additive of the step.
+    for config_key, label, options, _default, applicable_types in CHOICE_CONFIG_FIELDS:
+        template = UNIT_CONFIG_KEYS.get(process_type, {}).get(config_key)
+        if template is None or process_type not in applicable_types:
+            continue
+        for option in options:
+            path_info = field_paths.get(template.format(n=1, unit=option))
+            if path_info is not None and _get_path_any(step, path_info[0]) is not None:
+                inferred[config_key] = option
+                break
     # the atmospheric block applies to every real process; used when the step has such values
-    if process_type != "Experiment Info":
+    if ATMOSPHERIC_OPTION and process_type != "Experiment Info":
         resolvers = _DERIVED_FIELDS.get(process_type, {})
         for atmospheric_key in ATMOSPHERIC_FIELDS:
             resolver = resolvers.get(atmospheric_key)
@@ -784,7 +807,21 @@ _METHOD_ALIASES: dict[str, str] = {
 # schema classes.
 _M_DEF_PROCESS_TYPES: dict[str, str] = {
     "HySprint_Process": "Generic Process",
+    # nomad-tfsc-general (Perseus): Lamination has no method either, Encapsulation only
+    # sometimes (nomad-baseclasses sets it conditionally).
+    "TFSC_General_Process": "Generic Process",
+    "TFSC_General_Lamination": "Lamination",
+    "TFSC_General_Encapsulation": "Encapsulation",
 }
+
+# Perseus (SHEET_PROFILE "perseus") has four cleaning process types where HySprint has two;
+# one NOMAD "Cleaning" step is told apart by which of its lists has data, in this order.
+_PERSEUS_CLEANING_TYPES = (
+    ("cleaning_plasma", "Cleaning/Activation O2-Plasma"),
+    ("cleaning_uv", "Cleaning/Activation UV-Ozone"),
+    ("cleaning_corona", "Cleaning/Activation Corona"),
+    ("cleaning", "Wet Cleaning"),
+)
 
 
 def _has_any_data(entries: Any) -> bool:
@@ -821,6 +858,11 @@ def resolve_process_type(step: dict) -> str | None:
         return method
     if method in _METHOD_ALIASES:
         return _METHOD_ALIASES[method]
+    if method == "Cleaning" and SHEET_PROFILE == "perseus":
+        for key, process_type in _PERSEUS_CLEANING_TYPES:
+            if _has_any_data(step.get(key)):
+                return process_type
+        return "Wet Cleaning"
     if method == "Cleaning":
         uv_has_data = _has_any_data(step.get("cleaning_uv"))
         plasma_has_data = _has_any_data(step.get("cleaning_plasma"))
@@ -1220,13 +1262,24 @@ def expand_process_config_for_source(
     if occurrence >= len(steps):
         return
     inferred = infer_config_from_source_step(process.process_type, steps[occurrence])
-    changed = False
-    for key, count in inferred.items():
-        if count > process.config.get(key, 0):
-            process.config[key] = count
-            changed = True
-    if changed:
+    if widen_config(process.config, inferred):
         rebuild_field_specs(state)
+
+
+def widen_config(config: dict, inferred: dict) -> bool:
+    """Merges what infer_config_from_source_step found into config: counts and switches only
+    grow (a source never removes columns), a unit choice takes the source's unit (its values
+    are stored in that one). True when config changed."""
+    changed = False
+    for key, value in inferred.items():
+        if isinstance(value, str):
+            new = value
+        else:
+            new = max(config.get(key, 0), value)
+        if config.get(key) != new:
+            config[key] = new
+            changed = True
+    return changed
 
 
 def _distinct_positions_in_order(steps: list[dict]) -> list[dict]:
@@ -1264,8 +1317,7 @@ def build_process_sequence_from_batch(
         if process_type is None or process_type == "Experiment Info":
             continue
         config = default_config_for(process_type)
-        for key, count in infer_config_from_source_step(process_type, step).items():
-            config[key] = max(config.get(key, 0), count)
+        widen_config(config, infer_config_from_source_step(process_type, step))
         sequence.append(
             ProcessInstance(
                 process_type=process_type, sequence_index=len(sequence) + 1, config=config

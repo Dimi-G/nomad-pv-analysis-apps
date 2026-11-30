@@ -4532,3 +4532,112 @@ def test_replicate_shows_loading_then_all_sections_together():
     assert loading_note.layout.display == "none" and not loaded_sections.layout.display
     assert variation_panel.layout.display in (panel_display, "", "none")  # its own choice
     assert "Process Sequence" in loaded_sections.children[0].value
+
+
+# --- Perseus (nomad-tfsc-general) ----------------------------------------------------------
+
+
+@pytest.fixture
+def perseus_dm(monkeypatch):
+    """data_manager with the Perseus catalogue (the suite runs with the HZB SE settings)."""
+    import data_manager as dm
+
+    from hysprint_utils import process_specs
+    from hysprint_utils.process_specs_perseus import build_perseus_processes
+
+    processes = build_perseus_processes(process_specs.HYSPRINT_PROCESSES)
+    monkeypatch.setattr(process_specs, "PROCESSES", processes)
+    monkeypatch.setattr(dm, "SHEET_PROFILE", "perseus")
+    monkeypatch.setattr(dm, "ATMOSPHERIC_OPTION", False)
+    monkeypatch.setattr(
+        dm,
+        "AVAILABLE_PROCESSES",
+        ["Experiment Info"] + sorted(set(processes) - {"Experiment Info"}),
+    )
+    monkeypatch.setattr(dm, "PROCESS_TYPE_FIELD_PATHS", process_specs.build_field_paths(processes))
+    monkeypatch.setattr(dm, "CHOICE_CONFIG_FIELDS", process_specs.build_choice_config_fields())
+    monkeypatch.setattr(dm, "UNIT_CONFIG_KEYS", process_specs.build_unit_config_keys(processes))
+    monkeypatch.setattr(
+        dm, "INDEXED_CONFIG_KEYS", process_specs.build_indexed_config_keys(processes)
+    )
+    monkeypatch.setattr(dm, "BOOLEAN_CONFIG_FIELDS", process_specs.build_boolean_config_fields())
+    monkeypatch.setattr(
+        dm, "BOOLEAN_CONFIG_PROBES", process_specs.build_boolean_config_probes(processes)
+    )
+    return dm
+
+
+@pytest.mark.parametrize(
+    ("lists", "expected"),
+    [
+        ({"cleaning_plasma": [{"power": 50}]}, "Cleaning/Activation O2-Plasma"),
+        ({"cleaning_uv": [{"time": 15}]}, "Cleaning/Activation UV-Ozone"),
+        ({"cleaning_corona": [{"power": 5}]}, "Cleaning/Activation Corona"),
+        ({"cleaning": [{"solvent_2": {"name": "IPA"}}]}, "Wet Cleaning"),
+        ({}, "Wet Cleaning"),
+    ],
+)
+def test_perseus_cleaning_steps_get_the_perseus_cleaning_types(perseus_dm, lists, expected):
+    empty = {"cleaning_uv": [{"time": None}], "cleaning_plasma": [{}], "cleaning_corona": [{}]}
+    assert perseus_dm.resolve_process_type({"method": "Cleaning", **empty, **lists}) == expected
+
+
+@pytest.mark.parametrize(
+    ("m_def", "expected"),
+    [
+        (
+            "nomad_tfsc_general.schema_packages.tfsc_general_package.TFSC_General_Process",
+            "Generic Process",
+        ),
+        (
+            "nomad_tfsc_general.schema_packages.tfsc_general_package.TFSC_General_Lamination",
+            "Lamination",
+        ),
+        (
+            "nomad_tfsc_general.schema_packages.tfsc_general_package.TFSC_General_Encapsulation",
+            "Encapsulation",
+        ),
+    ],
+)
+def test_perseus_steps_without_a_method_are_recognised_by_class(perseus_dm, m_def, expected):
+    assert perseus_dm.resolve_process_type({"method": None, "m_def": m_def}) == expected
+
+
+def test_perseus_methods_map_to_perseus_process_types(perseus_dm):
+    assert perseus_dm.resolve_process_type({"method": "Gravure Printing"}) == "Gravure Printing"
+    assert perseus_dm.resolve_process_type({"method": "Atomic Layer Deposition"}) == "ALD"
+
+
+def test_the_source_unit_and_counts_are_inferred(perseus_dm):
+    step = {
+        "solution": [
+            {
+                "solution_details": {
+                    "solute": [{"concentration_mass": 3.0}],
+                    "additive": [
+                        {"chemical_2": {"name": "tBP"}, "concentration_vol": 1.0},
+                        {"chemical_2": {"name": "Li-TFSI"}, "concentration_vol": 2.0},
+                    ],
+                }
+            }
+        ],
+        "layer": [{"layer_chemical_id": "L1"}],
+    }
+    inferred = perseus_dm.infer_config_from_source_step("Gravure Printing", step)
+    assert inferred["solute_conc_unit"] == "[mg/ml]"
+    assert inferred["additive_conc_unit"] == "[ul/ml]"
+    assert inferred["additives"] == 2
+    assert inferred["layer_tracking"] is True
+    assert "add_atmospheric" not in inferred
+
+
+def test_widen_config_grows_counts_and_takes_the_source_unit():
+    import data_manager as dm
+
+    config = {"solutes": 3, "solute_conc_unit": "[mM]", "annealing": False}
+    changed = dm.widen_config(
+        config, {"solutes": 1, "solute_conc_unit": "[mg/ml]", "annealing": True}
+    )
+    assert changed
+    assert config == {"solutes": 3, "solute_conc_unit": "[mg/ml]", "annealing": True}
+    assert dm.widen_config(config, {"solutes": 2}) is False
