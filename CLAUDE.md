@@ -146,6 +146,9 @@ dropped. Route it through an `Output()` that stays in the displayed tree
 - Oasis-specific content has three ad-hoc mechanisms (per-item env override in App_dashboard,
   the deliberate SE pin in PeroDatabase_downloader, derivation from `hysprint_utils.config`,
   which the Excel_creator guide link now uses). Don't add a fourth mechanism.
+- Running on more than one Oasis: `MULTI_OASIS.md` records how the `perseus` branch adapted the
+  suite (differences between HZB SE and Perseus, mechanisms, decisions, pitfalls) and what
+  should move upstream to make the suite general. Read it before adding Oasis-specific code.
 - Excel columns per lab: `process_specs.PROCESSES` is the HySprint catalogue, or on Perseus
   (`SCHEMA` `tfsc_general`) the Perseus one from `process_specs_perseus.py`; code that differs
   checks `process_specs.SHEET_PROFILE`. The Perseus catalogue is driven by each process's
